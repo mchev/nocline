@@ -56,55 +56,54 @@ class HostMetricsReader
         }
 
         $index = array_flip($bucketStarts);
-        $byHost = [];
+        $empty = array_fill(0, $points, null);
+        $known = array_flip($ids);
 
-        foreach ($ids as $id) {
-            $byHost[$id] = [
-                'cpu' => array_fill(0, $points, null),
-                'cpu_max' => array_fill(0, $points, null),
-                'mem' => array_fill(0, $points, null),
-                'disk' => array_fill(0, $points, null),
-                'load' => array_fill(0, $points, null),
-                'cpu_now' => null,
-                'cpu_peak' => null,
-                'mem_now' => null,
-                'disk_now' => null,
-                'load_now' => null,
-                'disk_used_bytes' => null,
-                'disk_total_bytes' => null,
-            ];
-        }
+        $series = [];
+        $latest = [];
+        $cpuPeak = [];
 
         foreach ($rows as $row) {
             $short = $keyAlias[$row->metric_key] ?? null;
-
-            if ($short === null || ! isset($byHost[$row->host_id])) {
-                continue;
-            }
-
             $ts = (int) $row->bucket_start->startOfMinute()->timestamp;
             $i = $index[$ts] ?? null;
 
-            if ($i === null) {
+            if ($short === null || $i === null || ! isset($known[$row->host_id])) {
                 continue;
             }
 
+            $hostId = (int) $row->host_id;
             $avg = round((float) $row->avg, $short === 'load' ? 2 : 1);
-            $byHost[$row->host_id][$short][$i] = $avg;
-            $byHost[$row->host_id][$short.'_now'] = $avg;
+            $series[$hostId][$short] ??= $empty;
+            $series[$hostId][$short][$i] = $avg;
+            $latest[$hostId][$short] = $avg;
 
             if ($short === 'cpu') {
                 $peak = round((float) ($row->max ?? $row->avg), 1);
-                $byHost[$row->host_id]['cpu_max'][$i] = $peak;
-                $byHost[$row->host_id]['cpu_peak'] = max($byHost[$row->host_id]['cpu_peak'] ?? $peak, $peak);
+                $series[$hostId]['cpu_max'] ??= $empty;
+                $series[$hostId]['cpu_max'][$i] = $peak;
+                $cpuPeak[$hostId] = max($cpuPeak[$hostId] ?? $peak, $peak);
             }
         }
 
         $diskBytes = $this->latestDiskBytes($ids);
+        $byHost = [];
 
         foreach ($ids as $id) {
-            $byHost[$id]['disk_used_bytes'] = $diskBytes[$id]['disk_used_bytes'] ?? null;
-            $byHost[$id]['disk_total_bytes'] = $diskBytes[$id]['disk_total_bytes'] ?? null;
+            $byHost[$id] = [
+                'cpu' => array_values($series[$id]['cpu'] ?? $empty),
+                'cpu_max' => array_values($series[$id]['cpu_max'] ?? $empty),
+                'mem' => array_values($series[$id]['mem'] ?? $empty),
+                'disk' => array_values($series[$id]['disk'] ?? $empty),
+                'load' => array_values($series[$id]['load'] ?? $empty),
+                'cpu_now' => $latest[$id]['cpu'] ?? null,
+                'cpu_peak' => $cpuPeak[$id] ?? null,
+                'mem_now' => $latest[$id]['mem'] ?? null,
+                'disk_now' => $latest[$id]['disk'] ?? null,
+                'load_now' => $latest[$id]['load'] ?? null,
+                'disk_used_bytes' => $diskBytes[$id]['disk_used_bytes'] ?? null,
+                'disk_total_bytes' => $diskBytes[$id]['disk_total_bytes'] ?? null,
+            ];
         }
 
         return $byHost;

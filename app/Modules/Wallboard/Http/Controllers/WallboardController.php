@@ -40,12 +40,15 @@ class WallboardController extends Controller
     {
         $this->authorize('create', Wallboard::class);
 
-        $data = $request->validate([
+        $request->validate([
             'name' => ['required', 'string', 'max:100'],
             'group_id' => ['nullable', 'integer', 'exists:groups,id'],
         ]);
 
-        $created = Wallboard::createWithToken($data);
+        $created = Wallboard::createWithToken([
+            'name' => $request->string('name')->toString(),
+            'group_id' => $request->filled('group_id') ? $request->integer('group_id') : null,
+        ]);
 
         return back()->with('wallboard_url', route('wallboard.show', $created['token']));
     }

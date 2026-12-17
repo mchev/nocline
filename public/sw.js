@@ -4,7 +4,9 @@
  */
 self.addEventListener('install', () => self.skipWaiting());
 
-self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
+self.addEventListener('activate', (event) =>
+    event.waitUntil(self.clients.claim()),
+);
 
 self.addEventListener('push', (event) => {
     let data = {};
@@ -30,17 +32,22 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
     event.notification.close();
-    const url = new URL(event.notification.data?.url || '/', self.location.origin).href;
+    const url = new URL(
+        event.notification.data?.url || '/',
+        self.location.origin,
+    ).href;
 
     event.waitUntil(
-        self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
-            for (const client of clients) {
-                if (client.url === url && 'focus' in client) {
-                    return client.focus();
+        self.clients
+            .matchAll({ type: 'window', includeUncontrolled: true })
+            .then((clients) => {
+                for (const client of clients) {
+                    if (client.url === url && 'focus' in client) {
+                        return client.focus();
+                    }
                 }
-            }
 
-            return self.clients.openWindow(url);
-        }),
+                return self.clients.openWindow(url);
+            }),
     );
 });

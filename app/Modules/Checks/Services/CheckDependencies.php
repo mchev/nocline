@@ -59,7 +59,7 @@ class CheckDependencies
 
         $incident = Incident::query()->open()->whereIn('check_id', $parentIds)->oldest('started_at')->first();
 
-        return $incident?->causedBy ?? $incident;
+        return $incident->causedBy ?? $incident;
     }
 
     /**

@@ -89,7 +89,7 @@ class HostHealthRecorder
     }
 
     /**
-     * @param  list<array<string, mixed>>  $items
+     * @param  array<array-key, mixed>  $items  as pushed by the agent (validated, still untrusted)
      */
     private function sync(Host $host, CheckType $type, array $items): void
     {

@@ -38,7 +38,7 @@ class EnrollController extends Controller
         if (! $isProbe) {
             $model->forceFill(['os' => $data['os'] ?? null]);
 
-            if ($model instanceof Host && ! empty($data['host_meta']) && is_array($data['host_meta'])) {
+            if (! empty($data['host_meta']) && is_array($data['host_meta'])) {
                 $previousMeta = $model->agent_meta;
                 $metadata->apply($model, $data['host_meta']);
                 $rebootAlerts->afterMetadata($model, $previousMeta);

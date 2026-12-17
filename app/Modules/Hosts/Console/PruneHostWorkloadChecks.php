@@ -25,19 +25,17 @@ class PruneHostWorkloadChecks extends Command
             ->where('health_at', '>=', now()->subHour())
             ->whereHas('workloadChecks')
             ->each(function (Host $host) use ($cutoff, &$removed): void {
-                $reported = [
-                    CheckType::Service->value => $this->reportedNames($host, 'services'),
-                    CheckType::Container->value => $this->reportedNames($host, 'containers'),
-                ];
+                $services = $this->reportedNames($host, 'services');
+                $containers = $this->reportedNames($host, 'containers');
 
-                $host->workloadChecks()->with('state')->get()->each(function (Check $check) use ($reported, $cutoff, &$removed): void {
-                    $names = $reported[$check->type->value];
+                $host->workloadChecks()->with('state')->get()->each(function (Check $check) use ($services, $containers, $cutoff, &$removed): void {
+                    $names = $check->type === CheckType::Service ? $services : $containers;
 
                     if ($names === null || in_array($check->target, $names, true)) {
                         return;
                     }
 
-                    $lastSeen = $check->state?->last_run_at ?? $check->created_at;
+                    $lastSeen = $check->state->last_run_at ?? $check->created_at;
 
                     if ($lastSeen !== null && $lastSeen->greaterThan($cutoff)) {
                         return;

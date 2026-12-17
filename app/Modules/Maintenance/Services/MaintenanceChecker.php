@@ -70,7 +70,7 @@ class MaintenanceChecker
                 continue;
             }
 
-            if ($applies !== null && ! $checks?->contains(fn (Check $c) => $applies($window, $c))) {
+            if ($applies !== null && ! $checks->contains(fn (Check $c) => $applies($window, $c))) {
                 continue;
             }
 

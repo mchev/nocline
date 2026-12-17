@@ -10,6 +10,7 @@ use App\Modules\Checks\Enums\SiteFramework;
 use App\Modules\Checks\Models\Check;
 use App\Modules\Checks\Support\ObjectStoragePresets;
 use App\Modules\Groups\Models\Group;
+use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
@@ -42,6 +43,48 @@ class MonitorCreator
             'watch_health' => ['nullable', 'boolean'],
             'framework' => ['nullable', Rule::in(SiteFramework::taggable())],
             ...self::groupRules(),
+        ];
+    }
+
+    /**
+     * Typed website input from a request already validated with {@see websiteRules()}.
+     *
+     * @return array{url: string, name: string|null, interval_sec: int|null, watch_health: bool, framework: string|null, group_id: int|null, group_name: string|null}
+     */
+    public static function websiteInput(Request $request): array
+    {
+        return [
+            'url' => $request->string('url')->toString(),
+            'name' => $request->filled('name') ? $request->string('name')->toString() : null,
+            'interval_sec' => $request->filled('interval_sec') ? $request->integer('interval_sec') : null,
+            'watch_health' => $request->boolean('watch_health'),
+            'framework' => $request->filled('framework') ? $request->string('framework')->toString() : null,
+            ...self::groupInput($request),
+        ];
+    }
+
+    /**
+     * Typed heartbeat input from a request already validated (name, interval_sec, group).
+     *
+     * @return array{name: string, interval_sec: int, group_id: int|null, group_name: string|null}
+     */
+    public static function heartbeatInput(Request $request): array
+    {
+        return [
+            'name' => $request->string('name')->toString(),
+            'interval_sec' => $request->integer('interval_sec'),
+            ...self::groupInput($request),
+        ];
+    }
+
+    /**
+     * @return array{group_id: int|null, group_name: string|null}
+     */
+    private static function groupInput(Request $request): array
+    {
+        return [
+            'group_id' => $request->filled('group_id') ? $request->integer('group_id') : null,
+            'group_name' => $request->filled('group_name') ? $request->string('group_name')->toString() : null,
         ];
     }
 

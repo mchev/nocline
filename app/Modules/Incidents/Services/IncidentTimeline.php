@@ -24,7 +24,7 @@ class IncidentTimeline
 
         $items[] = $this->item($incident->started_at, 'opened', __('Incident opened'), $incident->causedBy === null
             ? null
-            : __('Consequence of “:root”', ['root' => $incident->causedBy->check?->name ?? $incident->causedBy->title]), null, 'danger');
+            : $this->text('Consequence of “:root”', ['root' => $incident->causedBy->check->name ?? $incident->causedBy->title]), null, 'danger');
 
         CheckEvent::query()
             ->where('check_id', $incident->check_id)
@@ -53,8 +53,8 @@ class IncidentTimeline
                 $items[] = $this->item(
                     $delivery->sent_at ?? $delivery->created_at,
                     'alert',
-                    __($failed ? 'Alert failed via :channel' : 'Alert sent via :channel', ['channel' => $delivery->channel?->name ?? '?']),
-                    $failed ? $delivery->error : ($delivery->kind === 'resolved' ? __('Recovery notice') : null),
+                    __($failed ? 'Alert failed via :channel' : 'Alert sent via :channel', ['channel' => $delivery->channel->name ?? '?']),
+                    $failed ? $delivery->error : ($delivery->kind === 'resolved' ? $this->text('Recovery notice') : null),
                     null,
                     $failed ? 'danger' : 'muted',
                 );
@@ -79,6 +79,18 @@ class IncidentTimeline
         usort($items, fn (array $a, array $b) => strcmp($a['at'], $b['at']));
 
         return $items;
+    }
+
+    /**
+     * Translated line as a string (a translation key can resolve to an array; we never use such keys here).
+     *
+     * @param  array<string, string>  $replace
+     */
+    private function text(string $key, array $replace = []): string
+    {
+        $line = __($key, $replace);
+
+        return is_string($line) ? $line : $key;
     }
 
     /**

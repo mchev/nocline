@@ -22,7 +22,7 @@ class HostHealthPresenter
      *     uptime_sec: int|null,
      *     workloads: list<array{id: int, type: string, name: string, status: string, enabled: bool, error: string|null, since: string|null, detail: string|null}>,
      *     disks: list<array<string, mixed>>,
-     *     top_processes: array<string, mixed>|null,
+     *     top_processes: array<array-key, mixed>|null,
      *     gauges: array{swap_pct: float|null, iowait_pct: float|null, net_rx_bytes_per_sec: float|null, net_tx_bytes_per_sec: float|null}
      * }
      */
@@ -31,7 +31,7 @@ class HostHealthPresenter
         $health = $host->health ?? [];
         $details = self::details($health);
 
-        $workloads = $host->workloadChecks()
+        $workloads = array_values($host->workloadChecks()
             ->with('state')
             ->get()
             ->sortBy(fn (Check $check) => [$check->type === CheckType::Service ? 0 : 1, $check->target])
@@ -45,8 +45,7 @@ class HostHealthPresenter
                 'since' => $check->state?->since_at?->toIso8601String(),
                 'detail' => $details[$check->type->value.':'.$check->target] ?? null,
             ])
-            ->values()
-            ->all();
+            ->all());
 
         $top = $health['top_processes'] ?? null;
 

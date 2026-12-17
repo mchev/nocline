@@ -20,7 +20,8 @@ class WebsiteMonitorController extends Controller
         $this->authorize('create', Check::class);
 
         $request->merge(['url' => MonitorCreator::normalizeUrl((string) $request->input('url'))]);
-        $data = $request->validate(MonitorCreator::websiteRules());
+        $request->validate(MonitorCreator::websiteRules());
+        $data = MonitorCreator::websiteInput($request);
 
         if (empty($data['group_id']) && ! empty($data['group_name'])) {
             $this->authorize('create', Group::class);

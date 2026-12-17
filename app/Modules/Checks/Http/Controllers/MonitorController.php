@@ -44,7 +44,8 @@ class MonitorController extends Controller
         $this->authorize('create', Check::class);
 
         $request->merge(['url' => MonitorCreator::normalizeUrl((string) $request->input('url'))]);
-        $data = $request->validate(MonitorCreator::websiteRules());
+        $request->validate(MonitorCreator::websiteRules());
+        $data = MonitorCreator::websiteInput($request);
 
         $this->authorizeGroupCreation($data);
         $this->monitors->website($data);
@@ -172,11 +173,12 @@ class MonitorController extends Controller
     {
         $this->authorize('create', Check::class);
 
-        $data = $request->validate([
+        $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'interval_sec' => ['required', 'integer', 'min:60', 'max:'.CheckRules::HEARTBEAT_MAX_INTERVAL_SEC],
             ...MonitorCreator::groupRules(),
         ]);
+        $data = MonitorCreator::heartbeatInput($request);
 
         $this->authorizeGroupCreation($data);
 

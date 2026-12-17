@@ -5,7 +5,6 @@ namespace App\Modules\Alertes\Services;
 use App\Modules\Alertes\Models\PushSubscription;
 use GuzzleHttp\Client;
 use GuzzleHttp\Psr7\HttpFactory;
-use Minishlink\WebPush\MessageSentReport;
 use Minishlink\WebPush\Subscription;
 use Minishlink\WebPush\WebPush;
 use Psr\Http\Client\ClientInterface;
@@ -23,6 +22,7 @@ class WebPushSender
     ) {}
 
     /**
+     * @param  iterable<PushSubscription>  $subscriptions
      * @param  array<string, mixed>  $payload
      * @return array{sent: int, failed: list<string>}
      */
@@ -40,7 +40,6 @@ class WebPushSender
         $byEndpoint = [];
 
         foreach ($subscriptions as $subscription) {
-            /** @var PushSubscription $subscription */
             $byEndpoint[$subscription->endpoint] = $subscription;
             $push->queueNotification(new Subscription(
                 $subscription->endpoint,
@@ -53,7 +52,6 @@ class WebPushSender
         $sent = 0;
         $failed = [];
 
-        /** @var MessageSentReport $report */
         foreach ($push->flush() as $report) {
             $subscription = $byEndpoint[$report->getEndpoint()] ?? null;
 
