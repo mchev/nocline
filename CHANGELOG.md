@@ -4,6 +4,8 @@ Format : [Keep a Changelog](https://keepachangelog.com), versions [SemVer](https
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-17
+
 ### Added
 
 - Parcours « Add a monitor » (site, serveur, autre) et installation serveur en une ligne.
