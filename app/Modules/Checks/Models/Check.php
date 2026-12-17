@@ -28,6 +28,7 @@ use Illuminate\Support\Str;
  * @property int $id
  * @property int|null $group_id
  * @property int|null $host_id
+ * @property int|null $depends_on_check_id
  * @property string $name
  * @property CheckType $type
  * @property string $target
@@ -38,6 +39,7 @@ use Illuminate\Support\Str;
  * @property int $timeout_sec
  * @property int $failure_threshold
  * @property array<string, mixed>|null $config
+ * @property array{username?: string, password?: string, bearer_token?: string}|null $credentials
  * @property CheckCategory $category
  * @property array<int, string>|null $tags
  * @property bool $enabled
@@ -48,8 +50,8 @@ use Illuminate\Support\Str;
  * @property CarbonInterface|null $created_at
  * @property CarbonInterface|null $updated_at
  */
-#[Fillable(['group_id', 'host_id', 'name', 'type', 'target', 'interval_sec', 'timeout_sec', 'failure_threshold', 'config', 'enabled', 'alerts_snoozed_until', 'execution', 'quorum', 'category', 'tags'])]
-#[Hidden(['heartbeat_token'])]
+#[Fillable(['group_id', 'host_id', 'depends_on_check_id', 'name', 'type', 'target', 'interval_sec', 'timeout_sec', 'failure_threshold', 'config', 'enabled', 'alerts_snoozed_until', 'execution', 'quorum', 'category', 'tags', 'credentials'])]
+#[Hidden(['heartbeat_token', 'credentials'])]
 #[UseFactory(CheckFactory::class)]
 #[UsePolicy(CheckPolicy::class)]
 class Check extends Model
@@ -95,6 +97,7 @@ class Check extends Model
             'execution' => CheckExecution::class,
             'tags' => 'array',
             'config' => 'array',
+            'credentials' => 'encrypted:array',
             'enabled' => 'boolean',
             'alerts_snoozed_until' => 'datetime',
         ];
@@ -149,6 +152,16 @@ class Check extends Model
     public function group(): BelongsTo
     {
         return $this->belongsTo(Group::class);
+    }
+
+    /**
+     * Parent check chosen by the operator ("depends on").
+     *
+     * @return BelongsTo<Check, $this>
+     */
+    public function dependsOn(): BelongsTo
+    {
+        return $this->belongsTo(Check::class, 'depends_on_check_id');
     }
 
     /**

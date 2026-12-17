@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Modules\Checks\Enums\CheckExecution;
 use App\Modules\Checks\Enums\CheckType;
 use App\Modules\Checks\Models\Check;
+use App\Modules\Checks\Support\HttpCheckOptions;
 use App\Modules\Probes\Models\CheckProbeState;
 use App\Modules\Probes\Models\Probe;
 use Illuminate\Http\JsonResponse;
@@ -49,7 +50,9 @@ class ProbeWorkController extends Controller
                     'type' => $check->type->value,
                     'target' => $check->target,
                     'timeout_sec' => $check->timeout_sec,
-                    'config' => (object) ($check->config ?? []),
+                    'config' => (object) ($check->type === CheckType::Http
+                        ? HttpCheckOptions::fromCheck($check)->toProbeConfig()
+                        : ($check->config ?? [])),
                 ];
             });
 

@@ -12,6 +12,7 @@ Route::get('wallboard/{token}/favicon/{check}', [WallboardController::class, 'fa
 Route::middleware(['auth', 'verified'])->prefix('wallboards')->name('wallboards.')->group(function () {
     Route::get('/', [WallboardController::class, 'index'])->name('index');
     Route::post('/', [WallboardController::class, 'store'])->name('store');
+    Route::patch('{wallboard}', [WallboardController::class, 'update'])->name('update');
     Route::post('{wallboard}/regenerate', [WallboardController::class, 'regenerate'])->name('regenerate');
     Route::delete('{wallboard}', [WallboardController::class, 'destroy'])->name('destroy');
 });

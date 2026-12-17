@@ -15,6 +15,8 @@ Route::middleware(['auth', 'verified'])->prefix('hosts')->name('hosts.')->group(
     Route::post('{host}/enrollment-token', [HostController::class, 'enrollmentToken'])->name('enrollment-token');
     Route::post('{host}/agent-update-command', [HostController::class, 'agentUpdateCommand'])->name('agent-update-command');
     Route::delete('{host}/token', [HostController::class, 'revoke'])->name('revoke');
+    Route::post('{host}/archive', [HostController::class, 'archive'])->name('archive');
+    Route::post('{host}/restore', [HostController::class, 'restore'])->name('restore');
     Route::delete('{host}', [HostController::class, 'destroy'])->name('destroy');
 });
 

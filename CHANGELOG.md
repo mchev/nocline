@@ -11,10 +11,24 @@ Format : [Keep a Changelog](https://keepachangelog.com), versions [SemVer](https
 - Renouvellements automatiques (domaine via RDAP, certificat SSL).
 - Import Uptime Kuma, adaptateurs de notification, interface en anglais et français.
 - Vérification quotidienne des releases GitHub, bannière de mise à jour, `scripts/update.sh` et `php artisan nocline:update`.
+- Archivage d'un serveur (historique conservé, plus d'alertes, restauration en un clic).
+- Page incident : chronologie, notes, clôture manuelle, cause et conséquences ; statistiques 30 jours (délais de prise en charge et de résolution).
+- Dépendances entre checks : alertes des conséquences regroupées sous la cause (dépendance implicite au serveur).
+- Options HTTP avancées : méthode, en-têtes, corps, redirections, TLS, code attendu, mot-clé absent, champ JSON, authentification chiffrée.
+- Canaux ntfy, Gotify, Telegram, Microsoft Teams et notifications téléphone/navigateur (PWA installable + Web Push, dépendance `minishlink/web-push`).
+- Agent : services systemd, conteneurs Docker, toutes les partitions, swap, iowait, débit réseau et top processus lors des pics ; un check par service/conteneur.
+- Wallboard : options par écran (sections, densité, focus sur les problèmes, son), pagination des sites, rétablissements récents, conséquences regroupées, tuiles serveur temps réel.
+- Rafraîchissement automatique des fiches serveur et check et de la liste des sondes.
 
 ### Changed
 
 - Les clients sont remplacés par des groupes (migration automatique : chaque client devient un groupe).
+
+### Fixed
+
+- Un serveur supprimé laissait ses checks internes actifs : le wallboard l'affichait « down » indéfiniment (nettoyage par migration).
+- Les secrets des canaux (jetons, URL de webhook) sont masqués dans les erreurs d'envoi enregistrées.
+- Les options de configuration d'un check vidées à l'édition sont bien supprimées.
 
 ## [0.2.1] - 2026-11-26
 

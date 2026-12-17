@@ -128,7 +128,7 @@ class DashboardController extends Controller
      */
     private function enrolledHosts(): Collection
     {
-        return $this->enrolledHostsCache ??= Host::query()->whereNotNull('enrolled_at')->orderBy('name')->get();
+        return $this->enrolledHostsCache ??= Host::query()->active()->whereNotNull('enrolled_at')->orderBy('name')->get();
     }
 
     /**

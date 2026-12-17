@@ -4,14 +4,14 @@ Ce dépôt est **Nocline** (plateforme ops self-hosted OSS).
 
 | Priorité          | Ressource                                                                     |
 | ----------------- | ----------------------------------------------------------------------------- |
-| Guideline produit | `.cursor/skills/nocline/SKILL.md`                                             |
-| Spec technique    | `.cursor/skills/nocline/reference.md`                                         |
+| Guideline produit | `docs/guideline/SKILL.md`                                                     |
+| Spec technique    | `docs/guideline/reference.md`                                                 |
 | Doc (site)        | [mchev.github.io/nocline](https://mchev.github.io/nocline/) · sources `docs/` |
 | Roadmap           | `docs/roadmap.md`                                                             |
 | Agent Go          | `agent/README.md`                                                             |
 | Modules Laravel   | `app/Modules/README.md`                                                       |
 
-Activer la skill **nocline** pour tout travail checks, sondes, métriques, incidents, wallboard ou coffre.
+Lire le guide **Nocline** (`docs/guideline/`) pour tout travail checks, sondes, métriques, incidents, wallboard ou coffre.
 
 ---
 
@@ -22,16 +22,15 @@ Activer la skill **nocline** pour tout travail checks, sondes, métriques, incid
 
 ## Foundational Context
 
-This application is a Laravel application running on PHP 8.5. Always use the APIs that match the installed major version of each package — do not assume a version.
+This application is a Laravel application running on PHP 8.6. Always use the APIs that match the installed major version of each package — do not assume a version.
 
 Before relying on a package's API, confirm its installed version:
-
 - PHP packages: run `composer show --direct` to list direct dependencies with versions, or `composer show <vendor/package>` for a single package.
 - JS packages: check `package.json` for the installed versions.
 
 ## Skills Activation
 
-This project has domain-specific skills available in `**/skills/**`. You MUST activate the relevant skill whenever you work in that domain—don't wait until you're stuck.
+This project has domain-specific skills available in `**/skills/**`. You MUST activate the relevant skill whenever you work in that domain — don't wait until you're stuck.
 
 ## Conventions
 
@@ -96,7 +95,7 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
 
 - Execute PHP in app context for debugging and testing code. Do not create models without user approval, prefer tests with factories instead. Prefer existing Artisan commands over custom tinker code.
 - Always use single quotes to prevent shell expansion: `php artisan tinker --execute 'Your::code();'`
-    - Double quotes for PHP strings inside: `php artisan tinker --execute 'User::where("active", true)->count();'`
+  - Double quotes for PHP strings inside: `php artisan tinker --execute 'User::where("active", true)->count();'`
 
 === php rules ===
 
@@ -114,7 +113,13 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
 # Deployment
 
 - Laravel can be deployed using [Laravel Cloud](https://cloud.laravel.com/), which is the fastest way to deploy and scale production Laravel applications.
-- Activate the `deploying-to-cloud` skill whenever deploying to Laravel Cloud, configuring Cloud environments or resources, using the Cloud CLI, or troubleshooting Cloud deployments.
+
+=== herd rules ===
+
+# Laravel Herd
+
+- The application is served by Laravel Herd at `https?://[kebab-case-project-dir].test`. Use the `get-absolute-url` tool to generate valid URLs. Never run commands to serve the site. It is always available.
+- Use the `herd` CLI to manage services, PHP versions, and sites (e.g. `herd sites`, `herd services:start <service>`, `herd php:list`). Run `herd list` to discover all available commands.
 
 === tests rules ===
 
@@ -199,7 +204,7 @@ Use Wayfinder to generate TypeScript functions for Laravel routes. Import from `
 
 ## Running Tests
 
-- Run the narrowest set of tests that covers the change. Prefer `vendor/bin/pest --compact` (or `composer test`) over `php artisan test` in scripted/CI environments — with a TTY, `artisan test` can stall for minutes on output. Pass a file path or `--filter=testName`.
+- Run the narrowest set of tests that covers the change. Pass a file path or `--filter=testName` to `php artisan test --compact`.
 - Rerun a test after each change to it.
 - Run `vendor/bin/pest` to call the test runner directly. It accepts the same file path and `--filter=testName` arguments.
 
@@ -208,7 +213,6 @@ Use Wayfinder to generate TypeScript functions for Laravel routes. Import from `
 # Inertia + Vue
 
 Vue components must have a single root element.
-
 - IMPORTANT: Activate `inertia-vue-development` when working with Inertia Vue client-side patterns.
 
 </laravel-boost-guidelines>

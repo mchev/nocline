@@ -2,6 +2,9 @@
 import { Head, router, useForm, usePage } from '@inertiajs/vue3';
 import { computed, ref } from 'vue';
 import type { HostMetrics } from '@/components/HostCard.vue';
+import HostShowHealthPanel, {
+    type HostHealthPayload,
+} from '@/components/hosts/HostShowHealthPanel.vue';
 import HostShowIncidentsPanel, {
     type HostIncidentRow,
 } from '@/components/hosts/HostShowIncidentsPanel.vue';
@@ -17,6 +20,7 @@ import type { HostMetricPoint } from '@/components/HostMetricsChart.vue';
 import HostController from '@/actions/App/Modules/Hosts/Http/Controllers/HostController';
 import type { MetricAlertsConfig } from '@/components/HostMetricAlertsSection.vue';
 import PageContainer from '@/components/ui-kit/PageContainer.vue';
+import { Button } from '@/components/ui/button';
 import { t } from '@/lib/i18n';
 import type { GroupOption } from '@/types/groups';
 
@@ -32,6 +36,7 @@ type HostPayload = {
     agent_version: string | null;
     agent_outdated: boolean;
     agent_auto_update: boolean;
+    archived_at: string | null;
     hub_version: string;
     metrics: HostMetrics;
     agent_check: {
@@ -71,6 +76,7 @@ const props = defineProps<{
     groups: GroupOption[];
     metrics_chart: MetricsChartPayload;
     recent_incidents: HostIncidentRow[];
+    health: HostHealthPayload;
 }>();
 
 const canManage = computed(
@@ -87,6 +93,27 @@ const isAdmin = computed(
 
 const deleteOpen = ref(false);
 const deleteProcessing = ref(false);
+
+function archiveHost() {
+    deleteProcessing.value = true;
+    router.post(
+        HostController.archive.url(props.host.id),
+        {},
+        {
+            onFinish: () => {
+                deleteProcessing.value = false;
+            },
+        },
+    );
+}
+
+function restoreHost() {
+    router.post(
+        HostController.restore.url(props.host.id),
+        {},
+        { preserveScroll: true },
+    );
+}
 
 function confirmDelete() {
     deleteProcessing.value = true;
@@ -210,6 +237,23 @@ const installHref = computed(() => `/monitor/install/${props.host.id}`);
     <Head :title="host.name" />
 
     <PageContainer size="wide" class="space-y-6">
+        <div
+            v-if="host.archived_at"
+            class="flex flex-wrap items-center gap-3 surface border-warning/50 bg-warning/10 p-4 text-sm"
+            role="status"
+        >
+            <p class="flex-1 text-pretty">
+                {{
+                    t(
+                        'This server is archived: it is not monitored and sends no alerts. Its history is kept.',
+                    )
+                }}
+            </p>
+            <Button v-if="isAdmin" size="sm" @click="restoreHost">
+                {{ t('Restore monitoring') }}
+            </Button>
+        </div>
+
         <HostShowSummary
             :name="host.name"
             :enrolled="host.enrolled"
@@ -246,6 +290,7 @@ const installHref = computed(() => `/monitor/install/${props.host.id}`);
             :enrolled="host.enrolled"
             :processing="deleteProcessing"
             @confirm="confirmDelete"
+            @archive="archiveHost"
         />
 
         <div
@@ -280,6 +325,12 @@ const installHref = computed(() => `/monitor/install/${props.host.id}`);
                     :chart-points="chartPoints"
                     :chart-end-at="chartEndAt"
                     @hours-change="loadMetricsChart"
+                />
+
+                <HostShowHealthPanel
+                    v-if="host.enrolled"
+                    :health="health"
+                    :can-manage="canManage"
                 />
 
                 <HostShowIncidentsPanel :incidents="recent_incidents" />

@@ -29,6 +29,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
     confirm: [];
+    archive: [];
 }>();
 
 const showCleanup = ref(true);
@@ -56,6 +57,29 @@ watch(open, (isOpen) => {
                 </DialogDescription>
             </DialogHeader>
 
+            <section
+                class="space-y-2 rounded-md border border-primary/40 bg-primary/5 p-3"
+            >
+                <p class="text-sm font-medium">
+                    {{ t('Just want to stop watching it?') }}
+                </p>
+                <p class="text-xs text-pretty text-muted-foreground">
+                    {{
+                        t(
+                            'Archive it instead: no more alerts, hidden from lists and the wallboard, history kept. You can restore it at any time.',
+                        )
+                    }}
+                </p>
+                <Button
+                    type="button"
+                    size="sm"
+                    :disabled="processing"
+                    @click="emit('archive')"
+                >
+                    {{ t('Archive server') }}
+                </Button>
+            </section>
+
             <ul class="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
                 <li>
                     {{
@@ -67,7 +91,7 @@ watch(open, (isOpen) => {
                 <li>
                     {{
                         t(
-                            'Metric history for this server is deleted from the hub.',
+                            'Metric history, agent presence and load monitoring of this server are deleted, with their incidents.',
                         )
                     }}
                 </li>

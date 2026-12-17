@@ -12,10 +12,59 @@ import PageHeader from '@/components/ui-kit/PageHeader.vue';
 import { t } from '@/lib/i18n';
 import type { GroupOption } from '@/types/groups';
 
+type WallboardOptions = {
+    show_sites: boolean;
+    show_servers: boolean;
+    focus_problems: boolean;
+    density: 'auto' | 'compact';
+    sound: boolean;
+};
+
 defineProps<{
-    wallboards: { id: number; name: string; group: string | null }[];
+    wallboards: {
+        id: number;
+        name: string;
+        group: string | null;
+        options: WallboardOptions;
+    }[];
     groups: GroupOption[];
 }>();
+
+const toggles: { key: keyof WallboardOptions; label: string; hint: string }[] =
+    [
+        {
+            key: 'show_sites',
+            label: 'Show websites',
+            hint: 'Website tiles with their uptime history.',
+        },
+        {
+            key: 'show_servers',
+            label: 'Show servers',
+            hint: 'Live CPU, RAM and disk of each server.',
+        },
+        {
+            key: 'focus_problems',
+            label: 'Focus on problems',
+            hint: 'While something is wrong, hide everything that is fine.',
+        },
+        {
+            key: 'sound',
+            label: 'Sound on new incident',
+            hint: 'A short chime; click once on the screen to allow sound.',
+        },
+    ];
+
+function saveOption(
+    id: number,
+    key: keyof WallboardOptions,
+    value: boolean | string,
+) {
+    router.patch(
+        WallboardController.update.url(id),
+        { options: { [key]: value } },
+        { preserveScroll: true },
+    );
+}
 
 const page = usePage();
 const isAdmin = computed(() => page.props.auth.user.role === 'admin');
@@ -148,6 +197,68 @@ function regenerate(w: { id: number; name: string }) {
                         </span>
                     </span>
                 </span>
+                <details v-if="isAdmin" class="order-last w-full text-sm">
+                    <summary
+                        class="cursor-pointer text-muted-foreground hover:text-foreground"
+                    >
+                        {{ $t('Display options') }}
+                    </summary>
+                    <div class="mt-3 grid gap-3 sm:grid-cols-2">
+                        <label
+                            v-for="opt in toggles"
+                            :key="opt.key"
+                            class="flex items-start gap-2"
+                        >
+                            <input
+                                type="checkbox"
+                                class="mt-1"
+                                :checked="Boolean(w.options[opt.key])"
+                                @change="
+                                    saveOption(
+                                        w.id,
+                                        opt.key,
+                                        ($event.target as HTMLInputElement)
+                                            .checked,
+                                    )
+                                "
+                            />
+                            <span>
+                                <span class="block font-medium">{{
+                                    $t(opt.label)
+                                }}</span>
+                                <span class="text-xs text-muted-foreground">{{
+                                    $t(opt.hint)
+                                }}</span>
+                            </span>
+                        </label>
+                        <label class="field-stack">
+                            <span class="font-medium">{{ $t('Density') }}</span>
+                            <select
+                                :class="select"
+                                :value="w.options.density"
+                                @change="
+                                    saveOption(
+                                        w.id,
+                                        'density',
+                                        ($event.target as HTMLSelectElement)
+                                            .value,
+                                    )
+                                "
+                            >
+                                <option value="auto">
+                                    {{
+                                        $t(
+                                            'Automatic (charts when there is room)',
+                                        )
+                                    }}
+                                </option>
+                                <option value="compact">
+                                    {{ $t('Compact (more on screen)') }}
+                                </option>
+                            </select>
+                        </label>
+                    </div>
+                </details>
                 <div v-if="isAdmin" class="flex flex-wrap items-center gap-1">
                     <Button
                         type="button"

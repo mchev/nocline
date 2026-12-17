@@ -5,6 +5,10 @@ namespace App\Http\Controllers\Settings;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Settings\ProfileDeleteRequest;
 use App\Http\Requests\Settings\ProfileUpdateRequest;
+use App\Modules\Alertes\Adapters\WebPushAdapter;
+use App\Modules\Alertes\Models\NotificationChannel;
+use App\Modules\Alertes\Models\PushSubscription;
+use App\Modules\Alertes\Services\WebPushKeys;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -17,11 +21,16 @@ class ProfileController extends Controller
     /**
      * Show the user's profile settings page.
      */
-    public function edit(Request $request): Response
+    public function edit(Request $request, WebPushKeys $keys): Response
     {
         return Inertia::render('settings/Profile', [
             'mustVerifyEmail' => $request->user() instanceof MustVerifyEmail,
             'status' => $request->session()->get('status'),
+            'push' => [
+                'public_key' => $keys->publicKey(),
+                'devices' => PushSubscription::query()->where('user_id', $request->user()->id)->count(),
+                'channel_enabled' => NotificationChannel::query()->where('type', WebPushAdapter::key())->value('enabled'),
+            ],
         ]);
     }
 

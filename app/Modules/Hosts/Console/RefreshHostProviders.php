@@ -18,6 +18,7 @@ class RefreshHostProviders extends Command
         $total = 0;
 
         Host::query()
+            ->active()
             ->whereNotNull('enrolled_at')
             ->orderBy('id')
             ->chunkById(100, function ($hosts) use ($enricher, &$updated, &$total): void {

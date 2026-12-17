@@ -25,7 +25,7 @@ php artisan nocline:lang:missing        # UI strings missing a translation
 cd agent && go test ./...             # agent
 ```
 
-`composer run ci:check` runs the same steps as GitHub Actions (frontend check, `vue-tsc`, Pint, PHPStan, Pest en parallèle). **Évite `php artisan test` dans un terminal type agent/Cursor sans `--without-tty`** : Collision active le TTY et peut bloquer la sortie plusieurs minutes alors que la suite ne prend que ~15 s.
+`composer run ci:check` runs the same steps as GitHub Actions (frontend check, `vue-tsc`, Pint, PHPStan, Pest en parallèle). **Évite `php artisan test` dans un terminal d'agent IA sans `--without-tty`** : Collision active le TTY et peut bloquer la sortie plusieurs minutes alors que la suite ne prend que ~15 s.
 
 To try a real user journey in the browser, use `scripts/e2e-serve.sh`: it starts an isolated instance under `/tmp` and never touches your real database. Never run `migrate:fresh` or other destructive commands against a database you care about.
 

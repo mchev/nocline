@@ -16,4 +16,9 @@ class IncidentPolicy
     {
         return $user->canManage();
     }
+
+    public function resolve(User $user, Incident $incident): bool
+    {
+        return $user->canManage() && $incident->isOpen();
+    }
 }

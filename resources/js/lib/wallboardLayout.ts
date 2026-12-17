@@ -3,18 +3,21 @@ export type WallboardGridLayoutOptions = {
     minCellH?: number;
 };
 
-/** Pick a column count so tiles grow evenly and fill the pane (NOC wallboard). */
+/**
+ * Pick a column count so tiles grow evenly and fill the pane (NOC wallboard).
+ * `fits` is false when no layout honours the minimum cell size (one column is returned).
+ */
 export function wallboardGridLayout(
     count: number,
     width: number,
     height: number,
     gapPx = 4,
     opts?: WallboardGridLayoutOptions,
-): { cols: number; rows: number; cellMin: number } {
+): { cols: number; rows: number; cellMin: number; fits: boolean } {
     const minCellW = opts?.minCellW ?? 52;
     const minCellH = opts?.minCellH ?? 36;
     if (count <= 0 || width <= 0 || height <= 0) {
-        return { cols: 1, rows: 1, cellMin: 56 };
+        return { cols: 1, rows: 1, cellMin: 56, fits: false };
     }
 
     let best = {
@@ -49,6 +52,7 @@ export function wallboardGridLayout(
         cols: best.cols,
         rows: best.rows,
         cellMin: best.cellMin || 56,
+        fits: best.score > 0,
     };
 }
 
@@ -155,4 +159,54 @@ function hostFromUrl(raw: string | undefined): string | null {
     } catch {
         return null;
     }
+}
+
+/** Compact age for kiosk tiles: "8 s", "4 min", "2 h 05", "3 d". */
+export function wallboardAgo(
+    iso: string | null | undefined,
+    nowMs: number,
+): string | null {
+    if (!iso) {
+        return null;
+    }
+
+    const at = Date.parse(iso);
+
+    if (Number.isNaN(at)) {
+        return null;
+    }
+
+    const s = Math.max(0, Math.floor((nowMs - at) / 1000));
+
+    if (s < 60) {
+        return `${s} s`;
+    }
+
+    const m = Math.floor(s / 60);
+
+    if (m < 60) {
+        return `${m} min`;
+    }
+
+    const h = Math.floor(m / 60);
+
+    if (h < 48) {
+        return `${h} h ${String(m % 60).padStart(2, '0')}`;
+    }
+
+    return `${Math.floor(h / 24)} d`;
+}
+
+/** Y-axis ceiling for a load-average sparkline: headroom above the highest point or the alert threshold. */
+export function wallboardLoadScale(
+    series: (number | null)[],
+    threshold: number | null | undefined,
+): number {
+    const highest = Math.max(
+        0,
+        threshold ?? 0,
+        ...series.filter((v): v is number => v !== null),
+    );
+
+    return Math.max(1, Math.ceil(highest * 1.25 * 2) / 2);
 }

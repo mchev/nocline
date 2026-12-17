@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Attributes\UseFactory;
 use Illuminate\Database\Eloquent\Attributes\UsePolicy;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -29,11 +30,14 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  * @property string|null $api_token_hash
  * @property CarbonInterface|null $enrolled_at
  * @property CarbonInterface|null $last_seen_at
+ * @property CarbonInterface|null $archived_at
  * @property string|null $agent_version
  * @property string|null $os
  * @property string|null $color
  * @property array<string, mixed>|null $agent_meta
  * @property CarbonInterface|null $agent_meta_at
+ * @property array<string, mixed>|null $health
+ * @property CarbonInterface|null $health_at
  * @property bool $agent_auto_update
  * @property array<string, mixed>|null $metric_alerts
  */
@@ -53,6 +57,21 @@ class Host extends Model
     /** Minutes without a push before a host is considered offline. */
     public const OFFLINE_AFTER_MINUTES = 3;
 
+    /** Check types that only exist to monitor this host; removed with it. */
+    public const INTERNAL_CHECK_TYPES = [CheckType::Agent, CheckType::HostResources, CheckType::Service, CheckType::Container];
+
+    protected static function booted(): void
+    {
+        static::deleting(function (Host $host): void {
+            Check::query()
+                ->where('host_id', $host->id)
+                ->whereIn('type', self::INTERNAL_CHECK_TYPES)
+                ->get()
+                ->each
+                ->delete();
+        });
+    }
+
     protected function casts(): array
     {
         return [
@@ -61,7 +80,10 @@ class Host extends Model
             'enrollment_expires_at' => 'datetime',
             'enrolled_at' => 'datetime',
             'last_seen_at' => 'datetime',
+            'archived_at' => 'datetime',
             'agent_meta_at' => 'datetime',
+            'health' => 'array',
+            'health_at' => 'datetime',
             'agent_auto_update' => 'boolean',
             'metric_alerts' => 'array',
         ];
@@ -76,11 +98,36 @@ class Host extends Model
     }
 
     /**
+     * Services and containers reported by the agent (one check each).
+     *
+     * @return HasMany<Check, $this>
+     */
+    public function workloadChecks(): HasMany
+    {
+        return $this->hasMany(Check::class)->whereIn('type', [CheckType::Service, CheckType::Container]);
+    }
+
+    /**
      * @return BelongsTo<Group, $this>
      */
     public function group(): BelongsTo
     {
         return $this->belongsTo(Group::class);
+    }
+
+    /**
+     * Servers still monitored (archived ones keep their history but are hidden and silent).
+     *
+     * @param  Builder<Host>  $query
+     */
+    public function scopeActive(Builder $query): void
+    {
+        $query->whereNull('archived_at');
+    }
+
+    public function isArchived(): bool
+    {
+        return $this->archived_at !== null;
     }
 
     public function isOnline(): bool
@@ -104,6 +151,6 @@ class Host extends Model
      */
     public function linkedChecks(): HasMany
     {
-        return $this->hasMany(Check::class)->whereNotIn('type', [CheckType::Agent, CheckType::HostResources]);
+        return $this->hasMany(Check::class)->whereNotIn('type', self::INTERNAL_CHECK_TYPES);
     }
 }

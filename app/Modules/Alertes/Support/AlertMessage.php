@@ -49,6 +49,22 @@ final readonly class AlertMessage
     }
 
     /**
+     * Link to the incident page in the hub, for systems that can open a URL from the notification.
+     */
+    public function link(): ?string
+    {
+        return $this->incident !== null ? route('incidents.show', $this->incident) : null;
+    }
+
+    /**
+     * Something is wrong (as opposed to a recovery or a test): push services raise priority for it.
+     */
+    public function isProblem(): bool
+    {
+        return in_array($this->kind, ['opened', 'reminder'], true);
+    }
+
+    /**
      * Single-string rendering for chat-like systems.
      */
     public function plainText(): string

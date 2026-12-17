@@ -33,10 +33,6 @@ yarn-error.log
 /.amp
 /.claude
 /.codex
-/.cursor
-!.cursor/skills/
-!.cursor/skills/**
-!.cursor/rules/nocline-product.mdc
 # Internal product specs (not published on the doc site)
 /docs/guideline/
 /docs/README.md

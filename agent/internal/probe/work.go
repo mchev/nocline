@@ -33,6 +33,18 @@ type Check struct {
 type CheckConfig struct {
 	Keyword        string `json:"keyword"`
 	ExpectedStatus int    `json:"expected_status"`
+	// Options HTTP avancées (miroir de HttpCheckOptions::toProbeConfig côté hub).
+	Method          string            `json:"method"`
+	Headers         map[string]string `json:"headers"`
+	Body            string            `json:"body"`
+	FollowRedirects bool              `json:"follow_redirects"`
+	InsecureTLS     bool              `json:"insecure_tls"`
+	KeywordAbsent   bool              `json:"keyword_absent"`
+	JSONPath        string            `json:"json_path"`
+	JSONExpected    *string           `json:"json_expected"`
+	BasicUser       string            `json:"basic_user"`
+	BasicPass       string            `json:"basic_pass"`
+	BearerToken     string            `json:"bearer_token"`
 }
 
 // UnmarshalJSON tolère un tableau vide (« [] », sérialisation PHP d'un objet vide) ou null.

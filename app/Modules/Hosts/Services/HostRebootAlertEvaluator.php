@@ -19,7 +19,7 @@ class HostRebootAlertEvaluator
      */
     public function afterMetadata(Host $host, ?array $previousMeta): void
     {
-        if (! config('nocline.reboot_required_alerts')) {
+        if (! config('nocline.reboot_required_alerts') || $host->isArchived()) {
             return;
         }
 

@@ -16,7 +16,7 @@ import (
 
 func TestParseWork(t *testing.T) {
 	cs, err := ParseWork([]byte(`{"checks":[{"id":1,"type":"http","target":"https://a","timeout_sec":10,"config":{"keyword":"ok","expected_status":200}},{"id":2,"type":"tcp","target":"h:1","timeout_sec":3,"config":[]}]}`))
-	if err != nil || len(cs) != 2 || cs[1].Config != (CheckConfig{}) {
+	if err != nil || len(cs) != 2 || !reflect.DeepEqual(cs[1].Config, CheckConfig{}) {
 		t.Fatalf("config [] must be tolerated: %+v %v", cs, err)
 	}
 	cs, err = ParseWork([]byte(`{"checks":[{"id":1,"type":"http","target":"https://a","timeout_sec":10,"config":{"keyword":"ok","expected_status":200}}]}`))
@@ -284,5 +284,55 @@ func TestRunnerOnceEndToEnd(t *testing.T) {
 	}
 	if len(posted) != 20 || peak > Workers || peak < 2 {
 		t.Fatalf("posted=%d peak=%d", len(posted), peak)
+	}
+}
+
+func TestHTTPAdvancedOptions(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/redirect":
+			http.Redirect(w, r, "/json", http.StatusFound)
+		case "/json":
+			user, pass, _ := r.BasicAuth()
+			if r.Method != http.MethodPost || r.Header.Get("X-Env") != "prod" || user != "ops" || pass != "s3cret" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			_, _ = w.Write([]byte(`{"status":"ok","checks":[{"db":true}],"count":3}`))
+		}
+	}))
+	defer srv.Close()
+
+	want := func(s string) *string { return &s }
+	base := CheckConfig{Method: "POST", Headers: map[string]string{"X-Env": "prod"}, BasicUser: "ops", BasicPass: "s3cret"}
+
+	cases := []struct {
+		name   string
+		target string
+		mut    func(c *CheckConfig)
+		ok     bool
+		errSub string
+	}{
+		{"json path equals", "/json", func(c *CheckConfig) { c.JSONPath = "checks.0.db"; c.JSONExpected = want("true") }, true, ""},
+		{"json number", "/json", func(c *CheckConfig) { c.JSONPath = "count"; c.JSONExpected = want("3") }, true, ""},
+		{"json mismatch", "/json", func(c *CheckConfig) { c.JSONPath = "status"; c.JSONExpected = want("down") }, false, "expected down"},
+		{"json missing", "/json", func(c *CheckConfig) { c.JSONPath = "nope" }, false, "not found"},
+		{"keyword absent ok", "/json", func(c *CheckConfig) { c.Keyword = "error"; c.KeywordAbsent = true }, true, ""},
+		{"keyword absent fails", "/json", func(c *CheckConfig) { c.Keyword = "ok"; c.KeywordAbsent = true }, false, "Unwanted"},
+		{"no redirect by default", "/redirect", func(c *CheckConfig) { c.ExpectedStatus = 200 }, false, "HTTP 302"},
+		{"follow redirect", "/redirect", func(c *CheckConfig) { c.FollowRedirects = true; c.Method = "GET" }, false, "HTTP 401"},
+		{"wrong credentials", "/json", func(c *CheckConfig) { c.BasicPass = "x" }, false, "HTTP 401"},
+	}
+	for _, tc := range cases {
+		cfg := base
+		cfg.Headers = map[string]string{"X-Env": "prod"}
+		tc.mut(&cfg)
+		r := Execute(context.Background(), Check{ID: 1, Type: "http", Target: srv.URL + tc.target, TimeoutSec: 2, Config: cfg})
+		if r.OK != tc.ok {
+			t.Fatalf("%s: ok=%v err=%v", tc.name, r.OK, r.Error)
+		}
+		if tc.errSub != "" && (r.Error == nil || !strings.Contains(*r.Error, tc.errSub)) {
+			t.Fatalf("%s: error %v should contain %q", tc.name, r.Error, tc.errSub)
+		}
 	}
 }

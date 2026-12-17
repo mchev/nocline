@@ -90,6 +90,7 @@ const props = defineProps<{
     };
     groups: GroupOption[];
     hosts: { id: number; name: string }[];
+    dependency_options: { id: number; name: string }[];
     types: string[];
     categories: string[];
 }>();
@@ -568,6 +569,7 @@ async function loadChart(hours: number) {
                 :check="check"
                 :groups="groups"
                 :hosts="hosts"
+                :dependency-options="dependency_options"
                 :types="types"
                 :categories="categories"
                 @saved="settingsOpen = false"

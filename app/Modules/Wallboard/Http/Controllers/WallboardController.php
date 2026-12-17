@@ -9,6 +9,7 @@ use App\Modules\Groups\Models\Group;
 use App\Modules\Wallboard\Models\Wallboard;
 use App\Modules\Wallboard\Services\WallboardAggregator;
 use App\Modules\Wallboard\Support\HubRevision;
+use App\Modules\Wallboard\Support\WallboardOptions;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -25,7 +26,12 @@ class WallboardController extends Controller
 
         return Inertia::render('wallboard/Manage', [
             'wallboards' => Wallboard::query()->with('group:id,name')->orderBy('name')->get()
-                ->map(fn (Wallboard $w) => ['id' => $w->id, 'name' => $w->name, 'group' => $w->group?->name]),
+                ->map(fn (Wallboard $w) => [
+                    'id' => $w->id,
+                    'name' => $w->name,
+                    'group' => $w->group?->name,
+                    'options' => WallboardOptions::resolve($w->options),
+                ]),
             'groups' => Group::options(),
         ]);
     }
@@ -42,6 +48,28 @@ class WallboardController extends Controller
         $created = Wallboard::createWithToken($data);
 
         return back()->with('wallboard_url', route('wallboard.show', $created['token']));
+    }
+
+    public function update(Request $request, Wallboard $wallboard): RedirectResponse
+    {
+        $this->authorize('update', $wallboard);
+
+        $data = $request->validate([
+            'name' => ['sometimes', 'required', 'string', 'max:100'],
+            'group_id' => ['sometimes', 'nullable', 'integer', 'exists:groups,id'],
+            ...WallboardOptions::rules(),
+        ]);
+
+        if (array_key_exists('options', $data)) {
+            $data['options'] = WallboardOptions::resolve([...WallboardOptions::resolve($wallboard->options), ...$data['options']]);
+        }
+
+        $wallboard->update($data);
+        Cache::forget("wallboard:{$wallboard->id}");
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Wallboard updated.')]);
+
+        return back();
     }
 
     public function destroy(Wallboard $wallboard): RedirectResponse

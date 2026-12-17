@@ -2,16 +2,20 @@
 
 use App\Models\User;
 use App\Modules\Alertes\Contracts\NotificationAdapter;
+use App\Modules\Alertes\Models\AlertDelivery;
 use App\Modules\Alertes\Models\NotificationChannel;
 use App\Modules\Alertes\Services\AdapterRegistry;
+use App\Modules\Alertes\Services\AlertDispatcher;
 use App\Modules\Alertes\Services\MessageNotifier;
 use App\Modules\Alertes\Support\AdapterField;
 use App\Modules\Alertes\Support\AlertMessage;
+use App\Modules\Incidents\Models\Incident;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 
 it('discovers the built-in adapters', function () {
     expect(app(AdapterRegistry::class)->keys())
-        ->toContain('email', 'webhook', 'slack', 'discord', 'brevo');
+        ->toContain('email', 'webhook', 'slack', 'discord', 'brevo', 'ntfy', 'gotify', 'telegram', 'teams', 'webpush');
 });
 
 it('creates a channel from the fields declared by its adapter', function () {
@@ -106,3 +110,45 @@ class ExampleTestAdapter implements NotificationAdapter
         self::$sent[] = $config['token'].':'.$message->subject;
     }
 }
+
+it('sends through ntfy, Gotify, Telegram and Teams with a link to the incident', function () {
+    Http::fake();
+    NotificationChannel::create(['name' => 'n', 'type' => 'ntfy', 'config' => ['server_url' => 'https://ntfy.test/', 'topic' => 'ops', 'access_token' => 'tk']]);
+    NotificationChannel::create(['name' => 'g', 'type' => 'gotify', 'config' => ['server_url' => 'https://gotify.test', 'app_token' => 'gk']]);
+    NotificationChannel::create(['name' => 't', 'type' => 'telegram', 'config' => ['bot_token' => '123:abc', 'chat_id' => '-100']]);
+    NotificationChannel::create(['name' => 'm', 'type' => 'teams', 'config' => ['webhook_url' => 'https://teams.test/wf']]);
+    $incident = Incident::factory()->create(['title' => 'Shop est en panne', 'last_error' => 'HTTP 503']);
+    $link = route('incidents.show', $incident);
+
+    app(AlertDispatcher::class)->dispatch($incident, 'opened');
+
+    Http::assertSent(fn ($r) => $r->url() === 'https://ntfy.test'
+        && $r['topic'] === 'ops' && $r['priority'] === 5 && $r['click'] === $link
+        && str_contains($r['title'], 'Shop est en panne') && $r->header('Authorization') === ['Bearer tk']);
+    Http::assertSent(fn ($r) => $r->url() === 'https://gotify.test/message'
+        && $r->header('X-Gotify-Key') === ['gk'] && $r['extras']['client::notification']['click']['url'] === $link);
+    Http::assertSent(fn ($r) => $r->url() === 'https://api.telegram.org/bot123:abc/sendMessage'
+        && $r['chat_id'] === '-100' && str_contains($r['text'], $link));
+    Http::assertSent(fn ($r) => $r->url() === 'https://teams.test/wf'
+        && $r['attachments'][0]['content']['actions'][0]['url'] === $link);
+});
+
+it('validates telegram and ntfy specific fields', function () {
+    $this->actingAs(User::factory()->admin()->create())
+        ->post(route('alertes.channels.store'), ['name' => 'x', 'type' => 'telegram', 'bot_token' => 'nope', 'chat_id' => 'abc'])
+        ->assertSessionHasErrors(['bot_token', 'chat_id']);
+
+    $this->post(route('alertes.channels.store'), ['name' => 'x', 'type' => 'ntfy', 'server_url' => 'https://ntfy.sh', 'topic' => 'bad topic!'])
+        ->assertSessionHasErrors('topic');
+});
+
+it('redacts channel secrets from recorded delivery errors', function () {
+    Http::fake(fn () => throw new ConnectionException('cURL error 6 for https://api.telegram.org/bot123:abc/sendMessage'));
+    NotificationChannel::create(['name' => 't', 'type' => 'telegram', 'config' => ['bot_token' => '123:abc', 'chat_id' => '-100']]);
+    $incident = Incident::factory()->create();
+
+    app(AlertDispatcher::class)->dispatch($incident, 'opened');
+
+    $error = AlertDelivery::query()->value('error');
+    expect($error)->toContain('bot***/sendMessage')->not->toContain('123:abc');
+});

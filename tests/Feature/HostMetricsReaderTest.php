@@ -156,3 +156,20 @@ it('uses 5m rollups for a 7-day chart window', function () {
 
     expect($disk)->not->toBeNull();
 });
+
+it('exposes cpu spikes hidden by the minute average and the load average', function () {
+    $host = Host::factory()->enrolled()->create();
+    $start = now()->subMinute()->startOfMinute();
+
+    MetricRollup::create(['host_id' => $host->id, 'metric_key' => 'cpu.usage_pct', 'bucket_size' => MetricRollup::BUCKET_1M, 'bucket_start' => $start, 'avg' => 22, 'max' => 97]);
+    MetricRollup::create(['host_id' => $host->id, 'metric_key' => 'cpu.usage_pct', 'bucket_size' => MetricRollup::BUCKET_1M, 'bucket_start' => now()->startOfMinute(), 'avg' => 18, 'max' => 30]);
+    MetricRollup::create(['host_id' => $host->id, 'metric_key' => 'load.1m', 'bucket_size' => MetricRollup::BUCKET_1M, 'bucket_start' => now()->startOfMinute(), 'avg' => 1.234]);
+
+    $series = app(HostMetricsReader::class)->forHosts([$host], 5)[$host->id];
+
+    expect($series['cpu_now'])->toBe(18.0)
+        ->and($series['cpu_peak'])->toBe(97.0)
+        ->and(array_slice($series['cpu_max'], -2))->toBe([97.0, 30.0])
+        ->and($series['load_now'])->toBe(1.23)
+        ->and(end($series['load']))->toBe(1.23);
+});

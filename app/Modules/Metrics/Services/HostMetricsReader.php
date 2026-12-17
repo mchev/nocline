@@ -20,9 +20,14 @@ class HostMetricsReader
         'disk' => ['disk.used_pct', 'disk.usage'],
     ];
 
+    /** Load average keys: card series only (not part of the % chart). */
+    public const LOAD_KEYS = ['load.1m'];
+
     /**
+     * `cpu_max` holds the highest 5 s sample of each minute (spikes the 1-minute average hides).
+     *
      * @param  Collection<int, Host>|iterable<int, Host>  $hosts
-     * @return array<int, array{cpu: list<float|null>, mem: list<float|null>, disk: list<float|null>, cpu_now: float|null, mem_now: float|null, disk_now: float|null, disk_used_bytes: float|null, disk_total_bytes: float|null}>
+     * @return array<int, array{cpu: list<float|null>, cpu_max: list<float|null>, mem: list<float|null>, disk: list<float|null>, load: list<float|null>, cpu_now: float|null, cpu_peak: float|null, mem_now: float|null, disk_now: float|null, load_now: float|null, disk_used_bytes: float|null, disk_total_bytes: float|null}>
      */
     public function forHosts(iterable $hosts, int $points = 30): array
     {
@@ -34,15 +39,15 @@ class HostMetricsReader
         }
 
         $since = now()->subMinutes($points)->startOfMinute();
-        $wantedKeys = collect(self::KEYS)->flatten()->unique()->values()->all();
+        $keyAlias = [...$this->keyAliases(), ...array_fill_keys(self::LOAD_KEYS, 'load')];
 
         $rows = MetricRollup::query()
             ->whereIn('host_id', $ids)
             ->where('bucket_size', MetricRollup::BUCKET_1M)
-            ->whereIn('metric_key', $wantedKeys)
+            ->whereIn('metric_key', array_keys($keyAlias))
             ->where('bucket_start', '>=', $since)
             ->orderBy('bucket_start')
-            ->get(['host_id', 'metric_key', 'bucket_start', 'avg']);
+            ->get(['host_id', 'metric_key', 'bucket_start', 'avg', 'max']);
 
         $bucketStarts = [];
 
@@ -56,22 +61,18 @@ class HostMetricsReader
         foreach ($ids as $id) {
             $byHost[$id] = [
                 'cpu' => array_fill(0, $points, null),
+                'cpu_max' => array_fill(0, $points, null),
                 'mem' => array_fill(0, $points, null),
                 'disk' => array_fill(0, $points, null),
+                'load' => array_fill(0, $points, null),
                 'cpu_now' => null,
+                'cpu_peak' => null,
                 'mem_now' => null,
                 'disk_now' => null,
+                'load_now' => null,
                 'disk_used_bytes' => null,
                 'disk_total_bytes' => null,
             ];
-        }
-
-        $keyAlias = [];
-
-        foreach (self::KEYS as $short => $aliases) {
-            foreach ($aliases as $alias) {
-                $keyAlias[$alias] = $short;
-            }
         }
 
         foreach ($rows as $row) {
@@ -88,9 +89,15 @@ class HostMetricsReader
                 continue;
             }
 
-            $avg = round((float) $row->avg, 1);
+            $avg = round((float) $row->avg, $short === 'load' ? 2 : 1);
             $byHost[$row->host_id][$short][$i] = $avg;
             $byHost[$row->host_id][$short.'_now'] = $avg;
+
+            if ($short === 'cpu') {
+                $peak = round((float) ($row->max ?? $row->avg), 1);
+                $byHost[$row->host_id]['cpu_max'][$i] = $peak;
+                $byHost[$row->host_id]['cpu_peak'] = max($byHost[$row->host_id]['cpu_peak'] ?? $peak, $peak);
+            }
         }
 
         $diskBytes = $this->latestDiskBytes($ids);
@@ -100,7 +107,6 @@ class HostMetricsReader
             $byHost[$id]['disk_total_bytes'] = $diskBytes[$id]['disk_total_bytes'] ?? null;
         }
 
-        /** @var array<int, array{cpu: list<float|null>, mem: list<float|null>, disk: list<float|null>, cpu_now: float|null, mem_now: float|null, disk_now: float|null, disk_used_bytes: float|null, disk_total_bytes: float|null}> $byHost */
         return $byHost;
     }
 
@@ -142,6 +148,31 @@ class HostMetricsReader
     }
 
     /**
+     * Latest 1-minute average of each key over the last 30 minutes (null when not reported).
+     *
+     * @param  list<string>  $keys
+     * @return array<string, float|null>
+     */
+    public function latestValues(int $hostId, array $keys): array
+    {
+        $out = array_fill_keys($keys, null);
+
+        $rows = MetricRollup::query()
+            ->where('host_id', $hostId)
+            ->whereIn('metric_key', $keys)
+            ->where('bucket_size', MetricRollup::BUCKET_1M)
+            ->where('bucket_start', '>=', now()->subMinutes(30))
+            ->orderByDesc('bucket_start')
+            ->get(['metric_key', 'avg']);
+
+        foreach ($rows as $row) {
+            $out[$row->metric_key] ??= round((float) $row->avg, 1);
+        }
+
+        return $out;
+    }
+
+    /**
      * CPU / RAM / disk usage (%) over a window for the host detail chart (rollup-backed).
      *
      * @return array{
@@ -160,24 +191,16 @@ class HostMetricsReader
         $startBucket = $endBucket - ($hours * 3600);
         $startBucket = $this->alignTimestamp($startBucket, $bucketSize);
 
-        $wantedKeys = collect(self::KEYS)->flatten()->unique()->values()->all();
+        $keyAlias = $this->keyAliases();
 
         $rows = MetricRollup::query()
             ->where('host_id', $host->id)
             ->where('bucket_size', $bucketSize)
-            ->whereIn('metric_key', $wantedKeys)
+            ->whereIn('metric_key', array_keys($keyAlias))
             ->where('bucket_start', '>=', CarbonImmutable::createFromTimestamp($startBucket))
             ->where('bucket_start', '<=', CarbonImmutable::createFromTimestamp($endBucket))
             ->orderBy('bucket_start')
             ->get(['metric_key', 'bucket_start', 'avg']);
-
-        $keyAlias = [];
-
-        foreach (self::KEYS as $short => $aliases) {
-            foreach ($aliases as $alias) {
-                $keyAlias[$alias] = $short;
-            }
-        }
 
         $byTs = [];
 
@@ -215,6 +238,22 @@ class HostMetricsReader
             'end_at' => CarbonImmutable::createFromTimestamp($endBucket)->toIso8601String(),
             'points' => $points,
         ];
+    }
+
+    /**
+     * @return array<string, string> agent metric key => short key (cpu, mem, disk)
+     */
+    private function keyAliases(): array
+    {
+        $aliases = [];
+
+        foreach (self::KEYS as $short => $keys) {
+            foreach ($keys as $key) {
+                $aliases[$key] = $short;
+            }
+        }
+
+        return $aliases;
     }
 
     private function chartBucketSize(int $hours): int

@@ -19,8 +19,13 @@ Menu **Wallboards** (admin) : créer un écran (optionnellement limité à un gr
 
 Sur une borne tactile, masquez le curseur système (`unclutter -idle 0.01 -root`) et, si besoin, ajustez `--force-device-scale-factor` dans le lanceur Chromium.
 
-- Rafraîchissement toutes les 15 s ; la page lit une API agrégée mise en cache 10 s (`/api/wallboard/<jeton>`). Après un déploiement (nouveau build front ou bump `VERSION`), l'API expose `hub_revision` : si elle change, l'écran se **recharge tout seul** (kiosk inclus). Optionnel : `NOCLINE_DEPLOY_REVISION` dans `.env` pour forcer la valeur au déploiement.
+- Rafraîchissement toutes les 10 s ; la page lit une API agrégée mise en cache 10 s (`/api/wallboard/<jeton>`). Après un déploiement (nouveau build front ou bump `VERSION`), l'API expose `hub_revision` : si elle change, l'écran se **recharge tout seul** (kiosk inclus). Optionnel : `NOCLINE_DEPLOY_REVISION` dans `.env` pour forcer la valeur au déploiement.
 - Si plus aucune donnée n'arrive pendant 90 s, un bandeau **« Données périmées »** s'affiche et les dernières valeurs restent visibles.
 - Contenu : bandeau **TOUT VA BIEN / ATTENTION** (pulsation si problème), **liste des noms en panne** en gros quand il y a une alerte, grille de tuiles **sites** (jusqu’à ~60, favicon inclus) et bande **serveurs** en bas — typo et colonnes adaptées à la taille de l’écran (10″ → TV). Les icônes de sites sont servies via l’URL du wallboard (`/wallboard/<jeton>/favicon/<id>`), pas via la console connectée.
+- Les pannes expliquées par une autre (sites derrière un serveur en panne) ne sont pas répétées dans le bandeau : elles apparaissent en **+N impactés** à côté de la cause.
+- Les tuiles serveur affichent en direct CPU (avec pics), RAM, charge et disque, l'ancienneté du dernier envoi, et les services ou conteneurs en panne.
+- Quand les sites ne tiennent pas à l'écran, la liste défile page par page toutes les 8 secondes. Les rétablissements des 30 dernières minutes s'affichent en bas (« Rétabli … il y a 3 min »).
+
+**Options d'affichage** (par écran, page Wallboards) : afficher les sites et/ou les serveurs, **densité** (automatique, ou compacte pour en voir plus), **focus sur les problèmes** (tant que quelque chose ne va pas, tout ce qui va bien est masqué et compté) et **son à chaque nouvel incident** (cliquez une fois sur l'écran pour autoriser le son — sinon les navigateurs le bloquent).
 
 Pour de meilleures performances en production, utilisez Redis comme cache (`CACHE_STORE=redis`).

@@ -2,6 +2,7 @@
 
 namespace App\Modules\Probes\Http\Controllers;
 
+use App\Events\OpsSnapshotUpdated;
 use App\Http\Controllers\Controller;
 use App\Modules\Probes\Http\Requests\ProbeRequest;
 use App\Modules\Probes\Models\Probe;
@@ -16,7 +17,7 @@ class ProbeController extends Controller
         $this->authorize('viewAny', Probe::class);
 
         return Inertia::render('probes/Index', [
-            'probes' => Probe::query()->orderBy('name')->get()->map(fn (Probe $p) => [
+            'probes' => Inertia::live(fn () => Probe::query()->orderBy('name')->get()->map(fn (Probe $p) => [
                 'id' => $p->id,
                 'name' => $p->name,
                 'role' => $p->role,
@@ -24,7 +25,7 @@ class ProbeController extends Controller
                 'enrolled' => $p->enrolled_at !== null,
                 'online' => $p->isOnline(),
                 'capabilities' => $p->capabilities ?? [],
-            ]),
+            ]), OpsSnapshotUpdated::class),
         ]);
     }
 

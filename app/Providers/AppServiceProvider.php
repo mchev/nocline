@@ -17,6 +17,7 @@ use App\Modules\Checks\Services\SiteFaviconSync;
 use App\Modules\Checks\Services\SiteFrameworkSync;
 use App\Modules\Incidents\Events\IncidentOpened;
 use App\Modules\Incidents\Events\IncidentResolved;
+use App\Modules\Incidents\Listeners\LinkIncidentDependencies;
 use App\Modules\Incidents\Listeners\OpenIncidentOnCheckDegraded;
 use App\Modules\Incidents\Listeners\OpenIncidentOnCheckDown;
 use App\Modules\Incidents\Listeners\ResolveIncidentOnCheckRecovered;
@@ -88,6 +89,7 @@ class AppServiceProvider extends ServiceProvider
                 DetectSiteFramework::dispatch($event->check->id);
             }
         });
+        Event::listen(IncidentOpened::class, LinkIncidentDependencies::class);
         Event::listen([IncidentOpened::class, IncidentResolved::class], SendIncidentAlerts::class);
         Event::subscribe(RecordAuthActivity::class);
         AuditObserver::register();

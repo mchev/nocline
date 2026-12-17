@@ -10,12 +10,18 @@ const props = withDefaults(
         label?: string;
         /** Lighter track (server cards). */
         subtle?: boolean;
+        /** Per-point peaks drawn as a faint envelope above the main line (same length as values). */
+        peaks?: (number | null)[];
+        /** Dashed reference line (e.g. alert threshold), in the same unit as values. */
+        threshold?: number | null;
     }>(),
     {
         max: 100,
         tone: 'default',
         label: undefined,
         subtle: false,
+        peaks: undefined,
+        threshold: null,
     },
 );
 
@@ -26,30 +32,31 @@ const padY = 3;
 const uid = useId();
 const gradId = `sparkline-fill-${uid}`;
 
-const points = computed(() => {
-    const n = Math.max(props.values.length - 1, 1);
+type Point = { i: number; x: number; y: number };
+
+function yFor(v: number): number {
     const max = props.max || 100;
 
-    return props.values
+    return (
+        height -
+        padY -
+        (Math.min(max, Math.max(0, v)) / max) * (height - padY * 2)
+    );
+}
+
+function toPoints(values: (number | null)[]): Point[] {
+    const n = Math.max(values.length - 1, 1);
+
+    return values
         .map((v, i) =>
             v === null || Number.isNaN(v)
                 ? null
-                : {
-                      i,
-                      x: padX + (i / n) * (width - padX * 2),
-                      y:
-                          height -
-                          padY -
-                          (Math.min(max, Math.max(0, v)) / max) *
-                              (height - padY * 2),
-                  },
+                : { i, x: padX + (i / n) * (width - padX * 2), y: yFor(v) },
         )
-        .filter((p): p is { i: number; x: number; y: number } => p !== null);
-});
+        .filter((p): p is Point => p !== null);
+}
 
-const linePath = computed(() => {
-    const pts = points.value;
-
+function toPath(pts: Point[]): string {
     if (pts.length < 2) {
         return '';
     }
@@ -60,7 +67,32 @@ const linePath = computed(() => {
                 `${idx === 0 ? 'M' : 'L'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`,
         )
         .join(' ');
+}
+
+const points = computed(() => toPoints(props.values));
+
+const linePath = computed(() => toPath(points.value));
+
+const peakPoints = computed(() => (props.peaks ? toPoints(props.peaks) : []));
+
+const peakAreaPath = computed(() => {
+    const pts = peakPoints.value;
+    const line = toPath(pts);
+
+    if (!line) {
+        return '';
+    }
+
+    const base = height - padY;
+
+    return `${line} L ${pts[pts.length - 1].x.toFixed(1)} ${base} L ${pts[0].x.toFixed(1)} ${base} Z`;
 });
+
+const thresholdY = computed(() =>
+    props.threshold === null || props.threshold === undefined
+        ? null
+        : yFor(props.threshold),
+);
 
 const areaPath = computed(() => {
     const pts = points.value;
@@ -143,6 +175,28 @@ const trackClass = computed(() =>
                 :d="areaPath"
                 :fill="`url(#${gradId})`"
                 stroke="none"
+            />
+            <path
+                v-if="peakAreaPath"
+                :d="peakAreaPath"
+                :fill="stroke"
+                fill-opacity="0.16"
+                :stroke="stroke"
+                stroke-opacity="0.45"
+                stroke-width="1"
+                vector-effect="non-scaling-stroke"
+            />
+            <line
+                v-if="thresholdY !== null"
+                :x1="padX"
+                :x2="width - padX"
+                :y1="thresholdY"
+                :y2="thresholdY"
+                stroke="var(--color-danger)"
+                stroke-width="1"
+                stroke-dasharray="2 3"
+                opacity="0.55"
+                vector-effect="non-scaling-stroke"
             />
             <path
                 v-if="hasSeries"

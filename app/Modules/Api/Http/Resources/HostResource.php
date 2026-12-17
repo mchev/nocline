@@ -24,6 +24,7 @@ class HostResource extends JsonResource
             'enrolled' => $this->enrolled_at !== null,
             'online' => $this->isOnline(),
             'last_seen_at' => $this->last_seen_at?->toIso8601String(),
+            'archived_at' => $this->archived_at?->toIso8601String(),
             'agent_version' => $this->agent_version,
             'os' => $this->os,
         ];

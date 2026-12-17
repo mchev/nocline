@@ -16,12 +16,20 @@ use Illuminate\Support\Str;
  * @property string $name
  * @property string $token_hash
  * @property int|null $group_id
+ * @property array<string, mixed>|null $options
  */
-#[Fillable(['name', 'group_id'])]
+#[Fillable(['name', 'group_id', 'options'])]
 #[Hidden(['token_hash'])]
 #[UsePolicy(WallboardPolicy::class)]
 class Wallboard extends Model
 {
+    protected function casts(): array
+    {
+        return [
+            'options' => 'array',
+        ];
+    }
+
     public static function hashToken(string $token): string
     {
         return hash('sha256', $token);

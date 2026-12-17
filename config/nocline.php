@@ -35,6 +35,16 @@ return [
     'api_token_rate_limit' => (int) env('NOCLINE_API_TOKEN_RATE_LIMIT', 120),
     'api_token_failure_limit' => (int) env('NOCLINE_API_TOKEN_FAILURE_LIMIT', 30),
 
+    /*
+    | Alerts for a check that depends on another one (explicit "depends on", or a monitor attached to
+    | a server) wait this long so a parent outage can be detected first: the child incident is then
+    | linked to its root cause and stays silent. Short outages resolved within the delay never page.
+    */
+    'dependency_alert_delay_sec' => (int) env('NOCLINE_DEPENDENCY_ALERT_DELAY_SEC', 120),
+
+    /* Longest wait for a silent server to be confirmed down before alerting on its monitors anyway. */
+    'dependency_alert_max_wait_sec' => (int) env('NOCLINE_DEPENDENCY_ALERT_MAX_WAIT_SEC', 300),
+
     /* When false, CheckCreated does not dispatch ExecuteHubCheck (avoids ~10s HTTP timeouts in tests). */
     'eager_hub_check_on_create' => (bool) env('NOCLINE_EAGER_HUB_CHECK_ON_CREATE', true),
     'backup_dir' => env('NOCLINE_BACKUP_DIR', storage_path('app/backups')),
@@ -105,4 +115,14 @@ return [
     | sites hosted on your own network (*.test, 192.168.x.x...).
     */
     'detect_allow_private_networks' => (bool) env('NOCLINE_DETECT_ALLOW_PRIVATE', false),
+
+    /*
+    | Web push (installed app / browser notifications). Leave empty: a key pair is generated once
+    | and kept in storage/app/private/webpush-vapid.json. Set them to share keys between servers.
+    */
+    'webpush' => [
+        'public_key' => env('NOCLINE_WEBPUSH_PUBLIC_KEY'),
+        'private_key' => env('NOCLINE_WEBPUSH_PRIVATE_KEY'),
+        'subject' => env('NOCLINE_WEBPUSH_SUBJECT'),
+    ],
 ];

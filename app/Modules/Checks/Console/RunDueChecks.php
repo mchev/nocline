@@ -19,7 +19,7 @@ class RunDueChecks extends Command
         $count = 0;
 
         Check::query()
-            ->whereNotIn('type', [CheckType::HostResources])
+            ->whereNotIn('type', [CheckType::HostResources, CheckType::Service, CheckType::Container])
             ->where('enabled', true)
             ->whereHas('state', fn ($q) => $q->where('next_run_at', '<=', now())->orWhereNull('next_run_at'))
             ->with(['host', 'state'])

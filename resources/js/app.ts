@@ -7,6 +7,7 @@ import SettingsLayout from '@/layouts/settings/Layout.vue';
 import { initializeFlashToast } from '@/lib/flashToast';
 import { t } from '@/lib/i18n';
 import { opsPollingTransport } from '@/lib/opsLiveTransport';
+import { registerServiceWorker } from '@/lib/webPush';
 
 const appName = import.meta.env.VITE_APP_NAME || 'Laravel';
 
@@ -52,3 +53,8 @@ initializeTheme();
 
 // This will listen for flash toast data from the server...
 initializeFlashToast();
+
+// Installable app + push notifications (no page caching, see public/sw.js).
+if (!window.location.pathname.startsWith('/wallboard/')) {
+    window.addEventListener('load', () => void registerServiceWorker());
+}

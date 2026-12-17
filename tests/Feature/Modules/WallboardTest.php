@@ -214,3 +214,52 @@ it('caches the wallboard payload between aggregator calls', function () {
         ->and(collect($second['sites'])->pluck('id')->all())
         ->toEqual(collect($first['sites'])->pluck('id')->all());
 });
+
+it('lets admins change display options, merged with the current ones', function () {
+    ['wallboard' => $wallboard] = Wallboard::createWithToken(['name' => 'NOC']);
+    $wallboard->update(['options' => ['sound' => true]]);
+
+    $this->actingAs(User::factory()->tech()->create())
+        ->patch(route('wallboards.update', $wallboard), ['options' => ['show_sites' => false]])
+        ->assertForbidden();
+
+    $this->actingAs(User::factory()->admin()->create())
+        ->patch(route('wallboards.update', $wallboard), ['options' => ['show_sites' => false, 'density' => 'compact']])
+        ->assertRedirect();
+
+    expect($wallboard->fresh()->options)->toMatchArray([
+        'show_sites' => false,
+        'show_servers' => true,
+        'density' => 'compact',
+        'sound' => true,
+    ]);
+});
+
+it('hides sections switched off and lists consequences and recoveries apart', function () {
+    ['wallboard' => $wallboard, 'token' => $token] = Wallboard::createWithToken(['name' => 'NOC']);
+    $host = Host::factory()->enrolled()->create(['last_seen_at' => now()->subMinutes(10)]);
+    $agent = Check::factory()->create(['type' => 'agent', 'category' => CheckCategory::Server, 'host_id' => $host->id, 'target' => '', 'failure_threshold' => 1]);
+    $site = Check::factory()->create(['category' => CheckCategory::Website, 'host_id' => $host->id, 'failure_threshold' => 1]);
+    $flaky = Check::factory()->create(['category' => CheckCategory::Website, 'name' => 'Blog', 'failure_threshold' => 1]);
+    $recorder = app(CheckResultRecorder::class);
+    $recorder->record($agent, false, null, 'silent');
+    $recorder->record($site, false, null, 'HTTP 502');
+    $recorder->record($flaky, false, null, 'HTTP 500');
+    $recorder->record($flaky, true, 80);
+
+    $json = $this->getJson(route('api.wallboard', $token))->assertOk()->json();
+
+    $siteRow = collect($json['sites'])->firstWhere('id', $site->id);
+    expect($json['active_incidents'])->toHaveCount(1)
+        ->and($json['active_incidents'][0]['impacted'])->toBe(1)
+        ->and($siteRow['consequence'])->toBeTrue()
+        ->and(collect($json['recent_recoveries'])->pluck('title')->join(' '))->toContain('Blog');
+
+    $wallboard->update(['options' => ['show_sites' => false, 'show_servers' => false]]);
+    Cache::flush();
+
+    $json = $this->getJson(route('api.wallboard', $token))->assertOk()->json();
+    expect($json['sites'])->toBe([])
+        ->and($json['hosts'])->toBe([])
+        ->and($json['options']['show_sites'])->toBeFalse();
+});

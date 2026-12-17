@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Head, router, useForm, usePage } from '@inertiajs/vue3';
 import {
+    ArchiveRestore,
     Copy,
     KeyRound,
     Pencil,
@@ -42,6 +43,7 @@ type Host = {
     last_seen_at: string | null;
     agent_version: string | null;
     agent_outdated: boolean;
+    archived_at: string | null;
     metrics: HostMetrics;
     public_ipv4: string | null;
     provider_label: string | null;
@@ -78,6 +80,10 @@ const enrollCommand = computed(() =>
 const select = 'h-9 rounded-md border bg-transparent px-2 text-sm';
 
 const q = ref('');
+const showArchived = ref(false);
+const archivedCount = computed(
+    () => props.hosts.filter((h) => h.archived_at !== null).length,
+);
 const groupFilter = ref('all');
 const groupByGroup = ref(true);
 const groupById = computed(() => new Map(props.groups.map((g) => [g.id, g])));
@@ -88,6 +94,10 @@ const filtered = computed(() => {
     const term = q.value.trim().toLowerCase();
 
     return props.hosts.filter((h) => {
+        if ((h.archived_at !== null) !== showArchived.value) {
+            return false;
+        }
+
         if (groupFilter.value === 'none' && h.group_id !== null) {
             return false;
         }
@@ -208,6 +218,32 @@ function openDelete(h: Host) {
     deleteOpen.value = true;
 }
 
+function archiveTarget() {
+    if (deleteTarget.value === null) {
+        return;
+    }
+
+    deleteProcessing.value = true;
+    router.post(
+        HostController.archive.url(deleteTarget.value.id),
+        {},
+        {
+            preserveScroll: true,
+            onFinish: () => {
+                deleteProcessing.value = false;
+            },
+            onSuccess: () => {
+                deleteOpen.value = false;
+                deleteTarget.value = null;
+            },
+        },
+    );
+}
+
+function restore(h: Host) {
+    router.post(HostController.restore.url(h.id), {}, { preserveScroll: true });
+}
+
 function confirmDelete() {
     if (deleteTarget.value === null) {
         return;
@@ -324,7 +360,19 @@ const emptyMetrics = (): HostMetrics => ({
                     </option>
                 </select>
                 <label
+                    v-if="archivedCount > 0 || showArchived"
                     class="ml-auto flex min-h-10 items-center gap-2 text-sm text-muted-foreground"
+                >
+                    <input
+                        v-model="showArchived"
+                        type="checkbox"
+                        class="size-4 accent-primary"
+                    />
+                    {{ t('Archived (:count)', { count: archivedCount }) }}
+                </label>
+                <label
+                    class="flex min-h-10 items-center gap-2 text-sm text-muted-foreground"
+                    :class="{ 'ml-auto': archivedCount === 0 && !showArchived }"
                 >
                     <input
                         v-model="groupByGroup"
@@ -389,7 +437,18 @@ const emptyMetrics = (): HostMetrics => ({
                     :reboot-required="h.reboot_required ?? false"
                     :reboot-required-message="h.reboot_required_message ?? null"
                 >
-                    <template v-if="canManage" #actions>
+                    <template v-if="canManage && h.archived_at" #actions>
+                        <Button
+                            v-if="isAdmin"
+                            size="sm"
+                            variant="outline"
+                            @click="restore(h)"
+                        >
+                            <ArchiveRestore class="size-4" aria-hidden="true" />
+                            {{ t('Restore') }}
+                        </Button>
+                    </template>
+                    <template v-else-if="canManage" #actions>
                         <Button
                             size="icon"
                             variant="ghost"
@@ -422,8 +481,8 @@ const emptyMetrics = (): HostMetrics => ({
                             v-if="isAdmin"
                             size="icon"
                             variant="ghost"
-                            :title="t('Delete')"
-                            :aria-label="t('Delete')"
+                            :title="t('Archive or delete')"
+                            :aria-label="t('Archive or delete')"
                             @click="openDelete(h)"
                         >
                             <Trash2 class="size-4" />
@@ -440,6 +499,7 @@ const emptyMetrics = (): HostMetrics => ({
             :enrolled="deleteTarget.enrolled"
             :processing="deleteProcessing"
             @confirm="confirmDelete"
+            @archive="archiveTarget"
         />
 
         <Dialog v-model:open="dialogOpen">

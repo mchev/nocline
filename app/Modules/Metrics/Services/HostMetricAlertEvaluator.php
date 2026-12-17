@@ -22,7 +22,7 @@ class HostMetricAlertEvaluator
 
     public function evaluate(Host $host): void
     {
-        if ($host->enrolled_at === null) {
+        if ($host->enrolled_at === null || $host->isArchived()) {
             return;
         }
 
@@ -63,7 +63,7 @@ class HostMetricAlertEvaluator
         $rules = [
             'cpu' => ['metric_keys' => ['cpu.usage_pct', 'cpu.usage'], 'threshold' => (float) $settings['cpu_pct'], 'label' => 'CPU'],
             'mem' => ['metric_keys' => ['mem.used_pct', 'mem.usage'], 'threshold' => (float) $settings['mem_pct'], 'label' => __('RAM')],
-            'disk' => ['metric_keys' => ['disk.used_pct', 'disk.usage'], 'threshold' => (float) $settings['disk_pct'], 'label' => __('Disk')],
+            'disk' => ['metric_keys' => ['disk.used_pct', 'disk.usage', 'disk.max_used_pct'], 'threshold' => (float) $settings['disk_pct'], 'label' => __('Disk')],
         ];
 
         $breaches = [];

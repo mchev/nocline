@@ -10,9 +10,13 @@
 
 _Revoke_ invalidates the permanent token (the agent gets 401). No inbound port is required: the agent pushes to the hub over HTTPS.
 
+## Archive a server (admin)
+
+Retiring a machine but want to keep its history? **Archive** it (from the delete dialog, or the server list): no more checks or alerts, open incidents are closed without a “resolved” notification, and the server leaves the dashboard, lists, and wallboard. **Servers → Archived** lists them; **Restore** turns monitoring back on.
+
 ## Delete a server (admin)
 
-**Servers** list or server page → **Delete server** (modal). On the hub: record and API token removed, metric history cleared; linked monitors stay but are detached from this server. The agent **keeps running** on the machine until you stop it — the modal shows systemd commands to remove the service, binary (`/usr/local/bin/nocline-agent`), and config (`/etc/nocline-agent/`).
+**Servers** list or server page → **Delete server** (modal). On the hub: record and API token removed, metric history cleared, the server's own checks (agent presence, load, services) and their incidents deleted; linked monitors stay but are detached from this server. The agent **keeps running** on the machine until you stop it — the modal shows systemd commands to remove the service, binary (`/usr/local/bin/nocline-agent`), and config (`/etc/nocline-agent/`).
 
 ## Update the agent
 
@@ -34,8 +38,22 @@ About **once per hour** the agent reports whether the OS wants a reboot (`/var/r
 
 The server page shows **CPU, RAM, disk** over **24h**, **7 days**, or **30 days** (1 min, 5 min, or 1h rollups).
 
+## Services, containers, and disks
+
+The **System health** panel on the server page shows, refreshed about every minute:
+
+- **Services**: common server services running under systemd (nginx, PHP-FPM, MySQL/MariaDB, PostgreSQL, Redis, Supervisor, Horizon, cron, SSH…) are detected automatically. Add your own with `services: [myapp-worker]` in `/etc/nocline-agent/config.yaml`.
+- **Containers**: Docker containers that belong to a Compose project, or carry the label `nocline.monitor=true` (`nocline.monitor=false` excludes one).
+- **Disks**: every real partition with its fill level (inodes too when they run low).
+- **Busiest processes**: captured only during a CPU or memory peak, so you can see what caused it.
+- Swap, disk wait (iowait), and network traffic.
+
+Each service and container is watched like a monitor: if it stays stopped, crashed, unhealthy, or restarting for about **2 minutes**, an incident opens and your channels are alerted. Not interested in one of them? **Ignore** it on the server page (and **Watch** to turn it back on). Items that disappear from the server are removed after a day.
+
+Everything is read-only and cheap: one `systemctl show` and one Docker API call per minute. Turn it off with `health_probe: false` in the agent config.
+
 ## Load alerts
 
-By default Nocline opens an incident if **CPU, RAM, or disk** stays above **90%** for **5 consecutive minutes** (per-minute average). Per server: **Servers → Load alerts** (thresholds, duration, optional 1 min load). Sparklines use the same thresholds for colors.
+By default Nocline opens an incident if **CPU, RAM, or disk** (the fullest partition) stays above **90%** for **5 consecutive minutes** (per-minute average). Per server: **Servers → Load alerts** (thresholds, duration, optional 1 min load). Sparklines use the same thresholds for colors.
 
 Every 30s the agent sends reduced aggregates; the hub stores rollups only (7d @ 1 min, 90d @ 5 min, 2y @ 1h). Building the agent: `agent/README.md`.

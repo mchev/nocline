@@ -7,8 +7,8 @@ import (
 	"strings"
 )
 
-// cpuTimes : total et idle (idle+iowait) en jiffies depuis la ligne « cpu » de /proc/stat.
-type cpuTimes struct{ total, idle uint64 }
+// cpuTimes : total, idle (idle+iowait) et iowait en jiffies depuis la ligne « cpu » de /proc/stat.
+type cpuTimes struct{ total, idle, iowait uint64 }
 
 func parseCPUStat(data string) (cpuTimes, error) {
 	for _, line := range strings.Split(data, "\n") {
@@ -29,6 +29,9 @@ func parseCPUStat(data string) (cpuTimes, error) {
 			if i == 3 || i == 4 {
 				t.idle += n
 			}
+			if i == 4 {
+				t.iowait = n
+			}
 		}
 		return t, nil
 	}
@@ -43,6 +46,84 @@ func cpuUsagePct(prev, cur cpuTimes) (float64, bool) {
 	dt := float64(cur.total - prev.total)
 	di := float64(cur.idle - prev.idle)
 	return clampPct((dt - di) / dt * 100), true
+}
+
+// cpuIowaitPct : part du temps passé à attendre le disque entre deux relevés.
+func cpuIowaitPct(prev, cur cpuTimes) (float64, bool) {
+	if cur.total <= prev.total || cur.iowait < prev.iowait {
+		return 0, false
+	}
+	return clampPct(float64(cur.iowait-prev.iowait) / float64(cur.total-prev.total) * 100), true
+}
+
+// parseSwap renvoie le swap utilisé en % ; ok=false si aucun swap n'est configuré.
+func parseSwap(data string) (float64, bool) {
+	var total, free uint64
+	var gotT, gotF bool
+	for _, line := range strings.Split(data, "\n") {
+		f := strings.Fields(line)
+		if len(f) < 2 {
+			continue
+		}
+		n, err := strconv.ParseUint(f[1], 10, 64)
+		if err != nil {
+			continue
+		}
+		switch f[0] {
+		case "SwapTotal:":
+			total, gotT = n, true
+		case "SwapFree:":
+			free, gotF = n, true
+		}
+	}
+	if !gotT || !gotF || total == 0 || free > total {
+		return 0, false
+	}
+	return float64(total-free) / float64(total) * 100, true
+}
+
+// netCounters : octets reçus / émis cumulés sur les interfaces physiques ou VPN.
+type netCounters struct{ rx, tx uint64 }
+
+// virtualIface : interfaces internes (conteneurs, ponts) exclues pour ne pas compter deux fois le trafic.
+func virtualIface(name string) bool {
+	if name == "lo" {
+		return true
+	}
+	for _, p := range []string{"docker", "veth", "br-", "virbr", "cni", "flannel", "cali", "vxlan", "kube"} {
+		if strings.HasPrefix(name, p) {
+			return true
+		}
+	}
+	return false
+}
+
+func parseNetDev(data string) (netCounters, error) {
+	var c netCounters
+	found := false
+	for _, line := range strings.Split(data, "\n") {
+		name, rest, ok := strings.Cut(line, ":")
+		if !ok {
+			continue
+		}
+		name = strings.TrimSpace(name)
+		f := strings.Fields(rest)
+		if len(f) < 9 || virtualIface(name) {
+			continue
+		}
+		rx, err1 := strconv.ParseUint(f[0], 10, 64)
+		tx, err2 := strconv.ParseUint(f[8], 10, 64)
+		if err1 != nil || err2 != nil {
+			continue
+		}
+		c.rx += rx
+		c.tx += tx
+		found = true
+	}
+	if !found {
+		return c, errors.New("collect: aucune interface réseau")
+	}
+	return c, nil
 }
 
 func parseMeminfo(data string) (total, available uint64, err error) {

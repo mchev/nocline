@@ -8,7 +8,8 @@ import {
     ref,
     watch,
 } from 'vue';
-import { wallboardGridLayout } from '@/lib/wallboardLayout';
+import { wallboardAgo, wallboardGridLayout } from '@/lib/wallboardLayout';
+import { createWallboardChime, newIncidentIds } from '@/lib/wallboardSound';
 import type { WallboardSite } from '@/types/wallboard';
 import type { HostMetrics } from '@/components/HostCard.vue';
 import WallboardHostTile from '@/components/wallboard/WallboardHostTile.vue';
@@ -21,19 +22,35 @@ type Payload = {
         down: number;
         maintenance: number;
     };
+    options?: {
+        show_sites: boolean;
+        show_servers: boolean;
+        focus_problems: boolean;
+        density: 'auto' | 'compact';
+        sound: boolean;
+    };
     active_incidents: {
         id: number;
         title: string;
         since: string;
         acknowledged: boolean;
+        /** Open incidents explained by this one (sites behind a down server…). */
+        impacted?: number;
+    }[];
+    recent_recoveries?: {
+        id: number;
+        title: string;
+        resolved_at: string;
     }[];
     hosts: {
         id: number;
         name: string;
         online: boolean;
         metrics: HostMetrics;
+        resource_alert?: { active: boolean; message: string | null };
+        workloads_down?: string[];
     }[];
-    sites?: WallboardSite[];
+    sites?: (WallboardSite & { consequence?: boolean })[];
 };
 
 const props = defineProps<{
@@ -43,9 +60,12 @@ const props = defineProps<{
 }>();
 
 const STALE_AFTER_MS = 90_000;
-const REFRESH_MS = 15_000;
+const REFRESH_MS = 10_000;
 
 const data = ref<Payload | null>(null);
+const chime = createWallboardChime();
+const soundLocked = ref(true);
+let knownIncidents: Set<number> | null = null;
 const lastSuccess = ref<number | null>(null);
 const now = ref(Date.now());
 let timer: ReturnType<typeof setInterval> | undefined;
@@ -67,14 +87,43 @@ async function refresh() {
         }
         data.value = json;
         lastSuccess.value = Date.now();
+        announceNewIncidents(json);
     } catch {
         // keep the last data; the stale banner takes over
     }
 }
 
+const options = computed(
+    () =>
+        data.value?.options ?? {
+            show_sites: true,
+            show_servers: true,
+            focus_problems: false,
+            density: 'auto' as const,
+            sound: false,
+        },
+);
+
+function announceNewIncidents(payload: Payload) {
+    const ids = payload.active_incidents.map((i) => i.id);
+    const fresh = newIncidentIds(knownIncidents, ids);
+    knownIncidents = new Set(ids);
+
+    if (fresh.length && payload.options?.sound) {
+        chime.play();
+    }
+}
+
+async function enableSound() {
+    await chime.unlock();
+    soundLocked.value = chime.locked();
+}
+
 onMounted(() => {
     void refresh();
     timer = setInterval(refresh, REFRESH_MS);
+    sitePager = setInterval(flipSitesPage, SITE_PAGE_MS);
+    soundLocked.value = chime.locked();
     tick = setInterval(() => (now.value = Date.now()), 1000);
 });
 
@@ -87,6 +136,14 @@ const stale = computed(
 const downSites = computed(() =>
     (data.value?.sites ?? []).filter(
         (s) => s.enabled && !s.in_maintenance && s.status === 'down',
+    ),
+);
+
+/** Down sites explained by another incident (e.g. their server is down): counted, not listed. */
+const impactedCount = computed(() =>
+    (data.value?.active_incidents ?? []).reduce(
+        (sum, i) => sum + (i.impacted ?? 0),
+        0,
     ),
 );
 
@@ -144,7 +201,7 @@ const siteRank = (s: WallboardSite) => {
     return 4;
 };
 
-const sortedSites = computed(() =>
+const allSortedSites = computed(() =>
     [...(data.value?.sites ?? [])].sort(
         (a, b) =>
             siteRank(a) - siteRank(b) ||
@@ -152,7 +209,7 @@ const sortedSites = computed(() =>
     ),
 );
 
-const sortedHosts = computed(() =>
+const allSortedHosts = computed(() =>
     [...(data.value?.hosts ?? [])].sort(
         (a, b) =>
             Number(a.online) - Number(b.online) ||
@@ -160,10 +217,38 @@ const sortedHosts = computed(() =>
     ),
 );
 
+const hostHasProblem = (h: Payload['hosts'][number]) =>
+    !h.online ||
+    h.resource_alert?.active === true ||
+    (h.workloads_down?.length ?? 0) > 0;
+
+/** Focus mode: while something is wrong, only problems stay on screen; the rest becomes a count. */
+const focusing = computed(
+    () => options.value.focus_problems && hasCritical.value,
+);
+
+const sortedSites = computed(() =>
+    focusing.value
+        ? allSortedSites.value.filter((s) => siteRank(s) < 4)
+        : allSortedSites.value,
+);
+
+const sortedHosts = computed(() =>
+    focusing.value
+        ? allSortedHosts.value.filter(hostHasProblem)
+        : allSortedHosts.value,
+);
+
+const hiddenHealthy = computed(() => ({
+    sites: allSortedSites.value.length - sortedSites.value.length,
+    hosts: allSortedHosts.value.length - sortedHosts.value.length,
+}));
+
 const hostPaneRef = ref<HTMLElement | null>(null);
-const hostGridCols = ref(1);
+const hostGrid = ref({ cols: 1, rows: 1 });
 let hostGridObserver: ResizeObserver | undefined;
 
+/** Roomy tiles (sparklines) first; fall back to compact one-line tiles when there are many servers. */
 function syncHostGridColumns() {
     const pane = hostPaneRef.value;
     const count = sortedHosts.value.length;
@@ -173,16 +258,54 @@ function syncHostGridColumns() {
     }
 
     const gap = 4;
-    const { cols } = wallboardGridLayout(
+    const compactOnly = options.value.density === 'compact';
+    const roomy = wallboardGridLayout(
         count,
         pane.clientWidth,
         pane.clientHeight,
         gap,
-        { minCellW: 160, minCellH: 72 },
+        { minCellW: 220, minCellH: 150 },
     );
+    const layout =
+        roomy.fits && !compactOnly
+            ? roomy
+            : wallboardGridLayout(
+                  count,
+                  pane.clientWidth,
+                  pane.clientHeight,
+                  gap,
+                  {
+                      minCellW: 160,
+                      minCellH: 56,
+                  },
+              );
 
-    hostGridCols.value = Math.max(1, cols);
+    hostGrid.value = {
+        cols: Math.max(1, layout.cols),
+        rows: Math.max(1, layout.rows),
+    };
 }
+
+/**
+ * Share of the board height given to servers: all of it without websites, otherwise weighted
+ * by tile count (a server tile is ~3 site rows tall), kept between 40% and 70%.
+ */
+const hostPaneShare = computed(() => {
+    const hosts = sortedHosts.value.length;
+    const sites = sortedSites.value.length;
+
+    if (hosts === 0) {
+        return 0;
+    }
+
+    if (sites === 0) {
+        return 100;
+    }
+
+    const weight = (hosts * 3) / (hosts * 3 + sites);
+
+    return Math.round(Math.min(0.7, Math.max(0.4, weight)) * 100);
+});
 
 function bindHostGridObserver() {
     const pane = hostPaneRef.value;
@@ -211,7 +334,9 @@ watch(
 const problemLabels = computed(() => {
     const items: string[] = [];
     for (const s of downSites.value) {
-        items.push(s.name);
+        if (!s.consequence) {
+            items.push(s.name);
+        }
     }
     for (const h of offlineHosts.value) {
         items.push(`${h.name} (${t('Offline')})`);
@@ -228,6 +353,36 @@ const maintenanceLabels = computed(() =>
 );
 
 const problemCount = computed(() => problemLabels.value.length);
+
+const recoveries = computed(() =>
+    (data.value?.recent_recoveries ?? []).map((r) => ({
+        ...r,
+        ago: wallboardAgo(r.resolved_at, now.value) ?? '',
+    })),
+);
+
+/** Sites that do not fit flip page by page (a TV has no scroll wheel). */
+const sitesGridRef = ref<HTMLElement | null>(null);
+const SITE_PAGE_MS = 8000;
+let sitePager: ReturnType<typeof setInterval> | undefined;
+
+function flipSitesPage() {
+    const grid = sitesGridRef.value;
+
+    if (!grid || grid.scrollHeight <= grid.clientHeight + 4) {
+        return;
+    }
+
+    const atEnd = grid.scrollTop + grid.clientHeight >= grid.scrollHeight - 4;
+    const reduceMotion = window.matchMedia(
+        '(prefers-reduced-motion: reduce)',
+    ).matches;
+
+    grid.scrollTo({
+        top: atEnd ? 0 : grid.scrollTop + grid.clientHeight * 0.9,
+        behavior: reduceMotion ? 'auto' : 'smooth',
+    });
+}
 
 const clockIso = computed(() => new Date(now.value).toISOString());
 
@@ -253,6 +408,7 @@ const since = (iso: string | null) => {
 onBeforeUnmount(() => {
     clearInterval(timer);
     clearInterval(tick);
+    clearInterval(sitePager);
     hostGridObserver?.disconnect();
 });
 </script>
@@ -306,6 +462,19 @@ onBeforeUnmount(() => {
                         <p class="wb-topbar-list">
                             {{ problemLabels.join(' · ') }}
                         </p>
+                        <span
+                            v-if="impactedCount"
+                            class="wb-topbar-impacted"
+                            :title="
+                                $t('Also failing because of the problems above')
+                            "
+                        >
+                            {{
+                                $t('+:count impacted', {
+                                    count: impactedCount,
+                                })
+                            }}
+                        </span>
                     </div>
                 </template>
                 <template v-else-if="data !== null && hasMaintenanceOnly">
@@ -340,6 +509,14 @@ onBeforeUnmount(() => {
                 >
                     …
                 </p>
+                <button
+                    v-if="options.sound && soundLocked"
+                    type="button"
+                    class="wb-sound"
+                    @click="enableSound"
+                >
+                    {{ $t('Click to enable sound') }}
+                </button>
                 <time
                     class="wb-clock numeric"
                     :datetime="clockIso"
@@ -354,6 +531,7 @@ onBeforeUnmount(() => {
                     class="wb-board"
                     :class="{
                         'wb-board--hosts': sortedHosts.length > 0,
+                        'wb-board--compact': options.density === 'compact',
                     }"
                 >
                     <section
@@ -361,7 +539,11 @@ onBeforeUnmount(() => {
                         class="wb-pane wb-pane--sites"
                         :aria-label="$t('Websites')"
                     >
-                        <ul class="wb-grid wb-grid--sites" role="list">
+                        <ul
+                            ref="sitesGridRef"
+                            class="wb-grid wb-grid--sites"
+                            role="list"
+                        >
                             <WallboardSiteTile
                                 v-for="site in sortedSites"
                                 :key="site.id"
@@ -374,30 +556,70 @@ onBeforeUnmount(() => {
                         v-if="sortedHosts.length"
                         ref="hostPaneRef"
                         class="wb-pane wb-pane--hosts"
+                        :style="{ flexBasis: `${hostPaneShare}%` }"
                         :aria-label="$t('Servers')"
                     >
                         <ul
                             class="wb-grid wb-grid--hosts"
                             role="list"
                             :style="{
-                                gridTemplateColumns: `repeat(${hostGridCols}, minmax(0, 1fr))`,
+                                gridTemplateColumns: `repeat(${hostGrid.cols}, minmax(0, 1fr))`,
+                                gridTemplateRows: `repeat(${hostGrid.rows}, minmax(0, 1fr))`,
                             }"
                         >
                             <WallboardHostTile
                                 v-for="host in sortedHosts"
                                 :key="host.id"
                                 :host="host"
+                                :now="now"
                             />
                         </ul>
                     </section>
                 </div>
 
-                <footer v-if="lastSuccess" class="wb-footer" aria-live="polite">
-                    {{
-                        $t('Last updated :date', {
-                            date: since(new Date(lastSuccess).toISOString()),
-                        })
-                    }}
+                <footer v-if="lastSuccess" class="wb-footer">
+                    <p
+                        v-if="recoveries.length"
+                        class="wb-recoveries"
+                        aria-live="polite"
+                    >
+                        <span class="wb-recoveries-badge">{{
+                            $t('Back up')
+                        }}</span>
+                        <span
+                            v-for="r in recoveries"
+                            :key="r.id"
+                            class="wb-recovery"
+                        >
+                            {{ r.title }}
+                            <small class="numeric">{{
+                                $t(':ago ago', { ago: r.ago })
+                            }}</small>
+                        </span>
+                    </p>
+                    <p
+                        v-if="hiddenHealthy.sites || hiddenHealthy.hosts"
+                        class="wb-hidden-healthy"
+                    >
+                        {{
+                            $t(
+                                'Focus on problems: :sites sites and :hosts servers OK hidden',
+                                {
+                                    sites: hiddenHealthy.sites,
+                                    hosts: hiddenHealthy.hosts,
+                                },
+                            )
+                        }}
+                    </p>
+                    <p class="wb-updated">
+                        {{
+                            $t('Last updated :date', {
+                                date: since(
+                                    new Date(lastSuccess).toISOString(),
+                                ),
+                            })
+                        }}
+                    </p>
                 </footer>
             </template>
         </div>
@@ -657,11 +879,76 @@ onBeforeUnmount(() => {
 }
 
 .wb-footer {
+    display: flex;
     flex-shrink: 0;
+    gap: 0.75em;
+    align-items: center;
+    min-width: 0;
     font-size: calc(var(--wb-alert) * 0.75);
     font-weight: 500;
     color: var(--muted-foreground);
-    text-align: right;
+}
+
+.wb-footer p {
+    margin: 0;
+}
+
+.wb-updated {
+    flex-shrink: 0;
+    margin-left: auto !important;
+}
+
+.wb-recoveries {
+    display: flex;
+    gap: 0.6em;
+    align-items: center;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    color: color-mix(in oklch, var(--success) 80%, var(--foreground));
+}
+
+.wb-recoveries-badge {
+    flex-shrink: 0;
+    padding: 0.05em 0.45em;
+    font-weight: 800;
+    color: #0b1a10;
+    text-transform: uppercase;
+    background: var(--success);
+    border-radius: 0.25rem;
+}
+
+.wb-recovery small {
+    color: var(--muted-foreground);
+}
+
+.wb-hidden-healthy {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.wb-topbar-impacted {
+    flex-shrink: 0;
+    padding: 0.1em 0.45em;
+    font-size: calc(var(--wb-topbar) * 0.85);
+    font-weight: 700;
+    white-space: nowrap;
+    border: 1px solid color-mix(in oklch, #fff 50%, transparent);
+    border-radius: 0.25rem;
+}
+
+.wb-sound {
+    flex-shrink: 0;
+    padding: 0.15em 0.6em;
+    font-size: calc(var(--wb-topbar) * 0.8);
+    color: var(--foreground);
+    background: color-mix(in oklch, var(--primary) 35%, var(--card));
+    border-radius: 0.25rem;
+}
+
+.wb-board--compact .wb-grid--sites {
+    grid-template-columns: repeat(auto-fill, minmax(min(14rem, 100%), 1fr));
 }
 
 .wb-incidents {
@@ -700,7 +987,8 @@ onBeforeUnmount(() => {
 }
 
 .wb-pane--hosts {
-    flex: 0 0 clamp(8rem, 34cqh, 22rem);
+    flex: 0 0 auto;
+    min-height: 8rem;
 }
 
 .wb-grid {
@@ -723,13 +1011,8 @@ onBeforeUnmount(() => {
 }
 
 .wb-grid--hosts {
-    align-content: start;
-}
-
-@container wallboard (min-height: 700px) {
-    .wb-pane--hosts {
-        flex-basis: clamp(9rem, 30cqh, 24rem);
-    }
+    flex: 1;
+    min-height: 0;
 }
 
 .wb-pane--hosts {

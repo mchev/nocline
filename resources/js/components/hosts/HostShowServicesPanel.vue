@@ -42,7 +42,7 @@ const emit = defineEmits<{
                 class="flex items-center gap-2 text-sm font-semibold"
             >
                 <Server class="size-4 text-primary" aria-hidden="true" />
-                {{ t('Services on this server') }}
+                {{ t('Monitors linked to this server') }}
                 <span class="chip">{{ linkedChecks.length }}</span>
             </h2>
             <div
@@ -116,7 +116,7 @@ const emit = defineEmits<{
         <p v-else class="text-sm text-muted-foreground">
             {{
                 t(
-                    'No services linked yet. Associate a website or port check from the list above, or set “Runs on server” when editing a monitor.',
+                    'No monitors linked yet. Associate a website or port check from the list above, or set “Runs on server” when editing a monitor.',
                 )
             }}
         </p>

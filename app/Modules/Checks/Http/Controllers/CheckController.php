@@ -8,10 +8,12 @@ use App\Modules\Checks\Enums\CheckCategory;
 use App\Modules\Checks\Enums\CheckType;
 use App\Modules\Checks\Http\Requests\CheckRequest;
 use App\Modules\Checks\Models\Check;
+use App\Modules\Checks\Services\CheckDependencies;
 use App\Modules\Checks\Services\CheckLatencySeries;
 use App\Modules\Checks\Services\CheckStatusHistory;
 use App\Modules\Checks\Services\KumaImporter;
 use App\Modules\Checks\Support\CheckFaviconResponse;
+use App\Modules\Checks\Support\CheckRules;
 use App\Modules\Checks\Support\HistoryWindow;
 use App\Modules\Checks\Support\SiteFrameworkTag;
 use App\Modules\Checks\Support\SiteHealthCompanion;
@@ -28,6 +30,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use InvalidArgumentException;
@@ -47,7 +50,7 @@ class CheckController extends Controller
         return Inertia::render('checks/Index', [
             'checks' => Inertia::live(function () use ($maintenance, $metrics, $history) {
                 $checks = Check::query()
-                    ->whereNotIn('type', [CheckType::Agent, CheckType::HostResources])
+                    ->whereNotIn('type', Host::INTERNAL_CHECK_TYPES)
                     ->with(['state', 'host:id,name,enrolled_at,last_seen_at'])
                     ->orderBy('name')
                     ->limit(2000)
@@ -103,8 +106,8 @@ class CheckController extends Controller
                 })->values();
             }, $live),
             'groups' => Group::options(),
-            'hosts' => Host::query()->orderBy('name')->get(['id', 'name']),
-            'types' => array_column(CheckType::cases(), 'value'),
+            'hosts' => Host::query()->active()->orderBy('name')->get(['id', 'name']),
+            'types' => CheckType::selectable(),
             'categories' => array_column(CheckCategory::cases(), 'value'),
         ]);
     }
@@ -120,31 +123,40 @@ class CheckController extends Controller
 
         $check->load(['state', 'host:id,name,enrolled_at,last_seen_at']);
         $chartHours = max(1, min(168, (int) $request->query('chart_hours', 3)));
-        $recent = $history->forChecks(
-            new EloquentCollection([$check]),
-            $maintenance,
-            null,
-            HistoryWindow::dashboard(),
-        )[$check->id] ?? ['history' => [], 'timeline' => [], 'uptime_24h_pct' => null];
+        $live = OpsSnapshotUpdated::class;
+        $fresh = fn (): Check => $check->fresh(['state', 'host:id,name,enrolled_at,last_seen_at']) ?? $check;
 
         return Inertia::render('checks/Show', [
-            'check' => $this->checkDetailPayload($check, $maintenance),
-            'recent' => $recent,
-            'stats' => [
+            'check' => Inertia::live(fn () => $this->checkDetailPayload($fresh(), $maintenance), $live),
+            'recent' => Inertia::live(fn () => $history->forChecks(
+                new EloquentCollection([$check]),
+                $maintenance,
+                null,
+                HistoryWindow::dashboard(),
+            )[$check->id] ?? ['history' => [], 'timeline' => [], 'uptime_24h_pct' => null], $live),
+            'stats' => Inertia::live(fn () => [
                 'latency_avg_24h' => $latencySeries->averageLatencyMs($check, 24),
                 'uptime_24h' => $latencySeries->uptimePct($check, 24),
                 'uptime_30d' => $latencySeries->uptimePct($check, 24 * 30),
                 'uptime_365d' => $latencySeries->uptimePct($check, 24 * 365),
-            ],
+            ], $live),
             'renewals' => $this->renewalHints($check),
             'chart' => [
                 'hours' => $chartHours,
                 'points' => $latencySeries->points($check, $chartHours),
                 'down_intervals' => $latencySeries->downIntervals($check, $chartHours),
             ],
+            'dependency_options' => Check::query()
+                ->whereKeyNot($check->id)
+                ->whereNotIn('type', [CheckType::HostResources])
+                ->orderBy('name')
+                ->limit(1000)
+                ->get(['id', 'name'])
+                ->map(fn (Check $c) => ['id' => $c->id, 'name' => $c->name])
+                ->values(),
             'groups' => Group::options(),
-            'hosts' => Host::query()->orderBy('name')->get(['id', 'name']),
-            'types' => array_column(CheckType::cases(), 'value'),
+            'hosts' => Host::query()->active()->orderBy('name')->get(['id', 'name']),
+            'types' => CheckType::selectable($check->type),
             'categories' => array_column(CheckCategory::cases(), 'value'),
         ]);
     }
@@ -200,14 +212,25 @@ class CheckController extends Controller
         return back();
     }
 
-    public function update(CheckRequest $request, Check $check): RedirectResponse
+    public function update(CheckRequest $request, Check $check, CheckDependencies $dependencies): RedirectResponse
     {
         $this->authorize('update', $check);
 
         $data = $request->checkData();
 
+        if (isset($data['depends_on_check_id'])
+            && ((int) $data['depends_on_check_id'] === $check->id || $dependencies->wouldCycle($check, (int) $data['depends_on_check_id']))) {
+            throw ValidationException::withMessages([
+                'depends_on_check_id' => __('This would create a loop: the chosen check already depends on this one.'),
+            ]);
+        }
+
         if (array_key_exists('config', $data)) {
-            $data['config'] = array_merge($check->config ?? [], array_filter($data['config'], fn ($v) => $v !== null && $v !== ''));
+            $data['config'] = CheckRules::mergeConfig($check->config, $data['config'] ?? []);
+        }
+
+        if (array_key_exists('credentials', $data)) {
+            $data['credentials'] = CheckRules::mergeCredentials($check->credentials, $data['credentials'] ?? []);
         }
 
         $check->update($data);
@@ -345,6 +368,7 @@ class CheckController extends Controller
             'enabled' => $c->enabled,
             'group_id' => $c->group_id,
             'host_id' => $c->host_id,
+            'depends_on_check_id' => $c->depends_on_check_id,
             'host_name' => $c->host_id && $c->type !== CheckType::Agent ? $c->host?->name : null,
             'status' => $c->state?->status->value ?? 'unknown',
             'since_at' => $c->state?->since_at?->toIso8601String(),
@@ -358,6 +382,11 @@ class CheckController extends Controller
             'wordpress_version' => WordPressSiteMeta::version($c),
             'created_at' => $c->created_at?->toIso8601String(),
             'config' => $c->config ?? [],
+            'http_auth' => match (true) {
+                isset($c->credentials['bearer_token']) => ['kind' => 'bearer', 'username' => null],
+                isset($c->credentials['username']) => ['kind' => 'basic', 'username' => $c->credentials['username']],
+                default => null,
+            },
             'alerts_snoozed_until' => $c->alerts_snoozed_until?->toIso8601String(),
         ];
     }

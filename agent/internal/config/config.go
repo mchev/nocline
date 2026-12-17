@@ -31,25 +31,30 @@ type Config struct {
 	Capabilities []string
 	// StackProbe : versions runtime (php, node, …) dans host_meta (~1×/h, lecture seule).
 	StackProbe bool
+	// HealthProbe : services systemd, conteneurs Docker, disques et top processus (~1×/min, lecture seule).
+	HealthProbe bool
+	// Services : unités systemd à surveiller en plus de celles détectées automatiquement.
+	Services []string
 }
 
 // Parse lit un YAML plat « clé: valeur ». Les clés inconnues, listes et lignes indentées sont ignorées.
 func Parse(data []byte) (Config, error) {
-	c := Config{IntervalSec: DefaultIntervalSec, AutoUpdate: true, StackProbe: true}
+	c := Config{IntervalSec: DefaultIntervalSec, AutoUpdate: true, StackProbe: true, HealthProbe: true}
 	sc := bufio.NewScanner(strings.NewReader(string(data)))
-	intervalSet, inCaps := false, false
+	intervalSet := false
+	var inList *[]string
 	for sc.Scan() {
 		line := sc.Text()
-		if inCaps {
+		if inList != nil {
 			if t := strings.TrimSpace(line); strings.HasPrefix(t, "- ") || t == "-" {
 				if v := cleanValue(strings.TrimPrefix(t, "-")); v != "" {
-					c.Capabilities = append(c.Capabilities, v)
+					*inList = append(*inList, v)
 				}
 				continue
 			} else if t == "" || t[0] == '#' {
 				continue
 			}
-			inCaps = false
+			inList = nil
 		}
 		if line == "" || line[0] == ' ' || line[0] == '\t' || line[0] == '#' || line[0] == '-' {
 			continue
@@ -77,22 +82,34 @@ func Parse(data []byte) (Config, error) {
 			c.AutoUpdate = val == "true" || val == "1" || val == "yes"
 		case "stack_probe":
 			c.StackProbe = val == "true" || val == "1" || val == "yes"
+		case "health_probe":
+			c.HealthProbe = val == "true" || val == "1" || val == "yes"
+		case "services":
+			inList = parseList(val, &c.Services)
 		case "capabilities":
-			if strings.HasPrefix(val, "[") {
-				for _, p := range strings.Split(strings.Trim(val, "[] "), ",") {
-					if p = cleanValue(p); p != "" {
-						c.Capabilities = append(c.Capabilities, p)
-					}
-				}
-			} else if val == "" {
-				inCaps = true
-			}
+			inList = parseList(val, &c.Capabilities)
 		}
 	}
 	if !intervalSet && c.Role == "probe" {
 		c.IntervalSec = DefaultProbeIntervalSec
 	}
 	return c, sc.Err()
+}
+
+// parseList lit une liste en ligne ([a, b]) ; une valeur vide ouvre une liste en bloc (- a), renvoyée pour la suite.
+func parseList(val string, dst *[]string) *[]string {
+	if strings.HasPrefix(val, "[") {
+		for _, p := range strings.Split(strings.Trim(val, "[] "), ",") {
+			if p = cleanValue(p); p != "" {
+				*dst = append(*dst, p)
+			}
+		}
+		return nil
+	}
+	if val == "" {
+		return dst
+	}
+	return nil
 }
 
 func cleanValue(v string) string {
@@ -149,6 +166,12 @@ func Save(path string, c Config) error {
 	}
 	if !c.StackProbe {
 		body += "stack_probe: false\n"
+	}
+	if !c.HealthProbe {
+		body += "health_probe: false\n"
+	}
+	if len(c.Services) > 0 {
+		body += "services: [" + strings.Join(c.Services, ", ") + "]\n"
 	}
 	if len(c.Capabilities) > 0 {
 		body += "capabilities: [" + strings.Join(c.Capabilities, ", ") + "]\n"

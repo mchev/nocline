@@ -22,6 +22,11 @@ export type HostMetrics = {
     disk_now: number | null;
     disk_used_bytes?: number | null;
     disk_total_bytes?: number | null;
+    /** Highest 5 s CPU sample of each minute. */
+    cpu_max?: (number | null)[];
+    cpu_peak?: number | null;
+    load?: (number | null)[];
+    load_now?: number | null;
 };
 
 const props = withDefaults(

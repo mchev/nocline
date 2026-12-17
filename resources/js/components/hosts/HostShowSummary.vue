@@ -266,8 +266,8 @@ const loadStats = computed(() => [
                         variant="ghost"
                         size="icon"
                         class="size-8 text-danger hover:text-danger"
-                        :title="t('Delete server')"
-                        :aria-label="t('Delete server')"
+                        :title="t('Archive or delete')"
+                        :aria-label="t('Archive or delete')"
                         @click="emit('delete')"
                     >
                         <Trash2 class="size-4" />

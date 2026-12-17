@@ -4,12 +4,13 @@ namespace App\Modules\Hosts\Http\Controllers;
 
 use App\Events\OpsSnapshotUpdated;
 use App\Http\Controllers\Controller;
-use App\Modules\Checks\Enums\CheckType;
 use App\Modules\Checks\Models\Check;
 use App\Modules\Groups\Models\Group;
 use App\Modules\Hosts\Http\Requests\HostRequest;
 use App\Modules\Hosts\Models\Host;
+use App\Modules\Hosts\Services\HostArchiver;
 use App\Modules\Hosts\Support\AgentInstallCommand;
+use App\Modules\Hosts\Support\HostHealthPresenter;
 use App\Modules\Hosts\Support\HostMetaPresenter;
 use App\Modules\Hosts\Support\HostMetricAlerts;
 use App\Modules\Incidents\Models\Incident;
@@ -48,6 +49,7 @@ class HostController extends Controller
                     'agent_version' => $host->agent_version,
                     'agent_outdated' => $checker->agentIsOutdated($host->agent_version),
                     'agent_auto_update' => (bool) $host->agent_auto_update,
+                    'archived_at' => $host->archived_at?->toIso8601String(),
                     'metrics' => $series[$host->id] ?? [
                         'cpu' => [],
                         'mem' => [],
@@ -68,62 +70,24 @@ class HostController extends Controller
     {
         $this->authorize('view', $host);
 
-        $host->load(['agentCheck.state', 'resourcesCheck.state', 'linkedChecks.state']);
-        $series = $metrics->forHosts(collect([$host]));
-        $chartHours = 24;
-        $metricsChart = $metrics->chart($host, $chartHours);
-        $agent = $host->agentCheck;
-
-        $checkIds = Check::query()->where('host_id', $host->id)->pluck('id');
-        $recentIncidents = Incident::query()
-            ->with(['check:id,name'])
-            ->whereIn('check_id', $checkIds)
-            ->orderByDesc('started_at')
-            ->limit(20)
-            ->get();
+        $live = OpsSnapshotUpdated::class;
+        $reloaded = null;
+        $fresh = function () use ($host, &$reloaded): Host {
+            return $reloaded ??= $host->fresh(['agentCheck.state', 'resourcesCheck.state', 'linkedChecks.state']) ?? $host;
+        };
 
         return Inertia::render('hosts/Show', [
-            'host' => [
-                'id' => $host->id,
-                'name' => $host->name,
-                'group_id' => $host->group_id,
-                'tags' => $host->tags ?? [],
-                'color' => $host->color,
-                'enrolled' => $host->enrolled_at !== null,
-                'online' => $host->isOnline(),
-                'last_seen_at' => $host->last_seen_at?->toIso8601String(),
-                'agent_version' => $host->agent_version,
-                'agent_outdated' => $checker->agentIsOutdated($host->agent_version),
-                'agent_auto_update' => (bool) $host->agent_auto_update,
-                'hub_version' => (string) config('nocline.version'),
-                'metrics' => $series[$host->id] ?? [
-                    'cpu' => [],
-                    'mem' => [],
-                    'disk' => [],
-                    'cpu_now' => null,
-                    'mem_now' => null,
-                    'disk_now' => null,
-                ],
-                'agent_check' => $agent === null ? null : [
-                    'id' => $agent->id,
-                    'status' => $agent->state?->status->value ?? 'unknown',
-                    'interval_sec' => $agent->interval_sec,
-                    'timeout_sec' => $agent->timeout_sec,
-                    'failure_threshold' => $agent->failure_threshold,
-                ],
-                ...HostMetaPresenter::forHost($host),
-                ...HostMetricAlerts::presentation($host),
-            ],
-            'linked_checks' => $host->linkedChecks->map(fn (Check $c) => [
+            'host' => Inertia::live(fn () => $this->hostDetailPayload($fresh(), $checker, $metrics), $live),
+            'linked_checks' => Inertia::live(fn () => $fresh()->linkedChecks->map(fn (Check $c) => [
                 'id' => $c->id,
                 'name' => $c->name,
                 'type' => $c->type->value,
                 'target' => $c->target,
                 'status' => $c->state?->status->value ?? 'unknown',
                 'enabled' => $c->enabled,
-            ])->values(),
+            ])->values(), $live),
             'attachable_checks' => Check::query()
-                ->whereNotIn('type', [CheckType::Agent, CheckType::HostResources])
+                ->whereNotIn('type', Host::INTERNAL_CHECK_TYPES)
                 ->whereNull('host_id')
                 ->orderBy('name')
                 ->limit(500)
@@ -134,18 +98,67 @@ class HostController extends Controller
                     'type' => $c->type->value,
                 ])->values(),
             'groups' => Group::options(),
-            'metrics_chart' => $metricsChart,
-            'recent_incidents' => $recentIncidents->map(fn (Incident $i) => [
-                'id' => $i->id,
-                'check_id' => $i->check_id,
-                'title' => $i->title,
-                'check' => $i->check?->name,
-                'started_at' => $i->started_at->toIso8601String(),
-                'resolved_at' => $i->resolved_at?->toIso8601String(),
-                'acknowledged_at' => $i->acknowledged_at?->toIso8601String(),
-                'last_error' => $i->last_error,
-            ])->values(),
+            'health' => Inertia::live(fn () => HostHealthPresenter::forHost($fresh(), $metrics), $live),
+            'metrics_chart' => $metrics->chart($host, 24),
+            'recent_incidents' => Inertia::live(fn () => Incident::query()
+                ->with(['check:id,name'])
+                ->whereIn('check_id', Check::query()->where('host_id', $host->id)->select('id'))
+                ->orderByDesc('started_at')
+                ->limit(20)
+                ->get()
+                ->map(fn (Incident $i) => [
+                    'id' => $i->id,
+                    'check_id' => $i->check_id,
+                    'title' => $i->title,
+                    'check' => $i->check?->name,
+                    'started_at' => $i->started_at->toIso8601String(),
+                    'resolved_at' => $i->resolved_at?->toIso8601String(),
+                    'acknowledged_at' => $i->acknowledged_at?->toIso8601String(),
+                    'last_error' => $i->last_error,
+                ])->values(), $live),
         ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function hostDetailPayload(Host $host, ReleaseChecker $checker, HostMetricsReader $metrics): array
+    {
+        $series = $metrics->forHosts(collect([$host]));
+        $agent = $host->agentCheck;
+
+        return [
+            'id' => $host->id,
+            'name' => $host->name,
+            'group_id' => $host->group_id,
+            'tags' => $host->tags ?? [],
+            'color' => $host->color,
+            'enrolled' => $host->enrolled_at !== null,
+            'online' => $host->isOnline(),
+            'last_seen_at' => $host->last_seen_at?->toIso8601String(),
+            'agent_version' => $host->agent_version,
+            'agent_outdated' => $checker->agentIsOutdated($host->agent_version),
+            'agent_auto_update' => (bool) $host->agent_auto_update,
+            'archived_at' => $host->archived_at?->toIso8601String(),
+            'hub_version' => (string) config('nocline.version'),
+            'metrics' => $series[$host->id] ?? [
+                'cpu' => [],
+                'mem' => [],
+                'disk' => [],
+                'cpu_now' => null,
+                'mem_now' => null,
+                'disk_now' => null,
+            ],
+            'agent_check' => $agent === null ? null : [
+                'id' => $agent->id,
+                'status' => $agent->state?->status->value ?? 'unknown',
+                'interval_sec' => $agent->interval_sec,
+                'timeout_sec' => $agent->timeout_sec,
+                'failure_threshold' => $agent->failure_threshold,
+            ],
+            ...HostMetaPresenter::forHost($host),
+            ...HostMetricAlerts::presentation($host),
+        ];
     }
 
     public function metricsChart(Host $host, Request $request, HostMetricsReader $metrics): JsonResponse
@@ -220,7 +233,7 @@ class HostController extends Controller
         ]);
 
         $check = Check::query()->whereKey($data['check_id'])->firstOrFail();
-        abort_if(in_array($check->type, [CheckType::Agent, CheckType::HostResources], true), 422);
+        abort_if(in_array($check->type, Host::INTERNAL_CHECK_TYPES, true), 422);
         abort_if($check->host_id !== null && $check->host_id !== $host->id, 422);
 
         $this->authorize('update', $check);
@@ -234,7 +247,7 @@ class HostController extends Controller
     public function detachCheck(Host $host, Check $check): RedirectResponse
     {
         $this->authorize('update', $host);
-        abort_if($check->host_id !== $host->id || in_array($check->type, [CheckType::Agent, CheckType::HostResources], true), 404);
+        abort_if($check->host_id !== $host->id || in_array($check->type, Host::INTERNAL_CHECK_TYPES, true), 404);
 
         $this->authorize('update', $check);
         $check->update(['host_id' => null]);
@@ -276,6 +289,34 @@ class HostController extends Controller
         $host->revokeApiToken();
 
         return back();
+    }
+
+    public function archive(Request $request, Host $host, HostArchiver $archiver): RedirectResponse
+    {
+        $this->authorize('delete', $host);
+
+        $archiver->archive($host, $request->user());
+
+        Inertia::flash('toast', [
+            'type' => 'success',
+            'message' => __('Server archived. It is no longer monitored; its history is kept.'),
+        ]);
+
+        return to_route('hosts.index');
+    }
+
+    public function restore(Host $host, HostArchiver $archiver): RedirectResponse
+    {
+        $this->authorize('delete', $host);
+
+        $archiver->restore($host);
+
+        Inertia::flash('toast', [
+            'type' => 'success',
+            'message' => __('Server restored. Monitoring is back on.'),
+        ]);
+
+        return to_route('hosts.show', $host);
     }
 
     public function destroy(Host $host): RedirectResponse

@@ -5,10 +5,19 @@ import ProfileController from '@/actions/App/Http/Controllers/Settings/ProfileCo
 import DeleteUser from '@/components/DeleteUser.vue';
 import Heading from '@/components/Heading.vue';
 import InputError from '@/components/InputError.vue';
+import DevicePushSettings from '@/components/settings/DevicePushSettings.vue';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { send } from '@/routes/verification';
+
+defineProps<{
+    push: {
+        public_key: string;
+        devices: number;
+        channel_enabled: boolean | null;
+    };
+}>();
 
 const page = usePage();
 const user = computed(() => page.props.auth.user);
@@ -96,6 +105,12 @@ const user = computed(() => page.props.auth.user);
                 </Button>
             </div>
         </Form>
+
+        <DevicePushSettings
+            :public-key="push.public_key"
+            :devices="push.devices"
+            :channel-enabled="push.channel_enabled"
+        />
 
         <DeleteUser />
     </div>

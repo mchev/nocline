@@ -14,6 +14,7 @@ import (
 	"github.com/nocline/nocline/agent/internal/collect"
 	"github.com/nocline/nocline/agent/internal/config"
 	"github.com/nocline/nocline/agent/internal/enroll"
+	"github.com/nocline/nocline/agent/internal/health"
 	"github.com/nocline/nocline/agent/internal/meta"
 	"github.com/nocline/nocline/agent/internal/probe"
 	"github.com/nocline/nocline/agent/internal/transport"
@@ -25,6 +26,7 @@ var version = "0.2.1"
 const (
 	sampleEvery   = 5 * time.Second
 	hostMetaEvery = time.Hour
+	healthEvery   = time.Minute
 )
 
 func main() {
@@ -149,8 +151,10 @@ func collectLoop(ctx context.Context, cfg config.Config, out chan<- transport.Ba
 	col := collect.NewCollector()
 	red := collect.NewReducer()
 	col.Sample() // amorce le delta CPU
+	hc := &health.Collector{Services: cfg.HealthProbe, ExtraServices: cfg.Services, Docker: cfg.HealthProbe}
 	windowStart := time.Now()
 	lastMeta := time.Time{}
+	lastHealth := time.Time{}
 	tick := time.NewTicker(step)
 	defer tick.Stop()
 	for {
@@ -158,8 +162,12 @@ func collectLoop(ctx context.Context, cfg config.Config, out chan<- transport.Ba
 		case <-ctx.Done():
 			return
 		case now := <-tick.C:
-			for k, v := range col.Sample() {
+			sample := col.Sample()
+			for k, v := range sample {
 				red.Add(k, v)
+			}
+			if cfg.HealthProbe {
+				hc.ObserveSample(now, sample)
 			}
 			if now.Sub(windowStart) < interval-step/2 {
 				continue
@@ -178,6 +186,19 @@ func collectLoop(ctx context.Context, cfg config.Config, out chan<- transport.Ba
 				}
 				b.HostMeta = &snap
 				lastMeta = now
+			}
+			if cfg.HealthProbe {
+				if lastHealth.IsZero() || now.Sub(lastHealth) >= healthEvery-step {
+					r := hc.Report(now)
+					b.Health = &r
+					lastHealth = now
+				}
+				if top := hc.TakeTop(); top != nil {
+					if b.Health == nil {
+						b.Health = &health.Report{}
+					}
+					b.Health.Top = top
+				}
 			}
 			select {
 			case out <- b:

@@ -9,7 +9,7 @@ import (
 
 func TestRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sub", "config.yaml")
-	in := Config{HubURL: "https://ops.example.com", Role: "host", Token: "tok-en", IntervalSec: 15, AutoUpdate: true, StackProbe: true}
+	in := Config{HubURL: "https://ops.example.com", Role: "host", Token: "tok-en", IntervalSec: 15, AutoUpdate: true, StackProbe: true, HealthProbe: true, Services: []string{"myapp-worker"}}
 	if err := Save(path, in); err != nil {
 		t.Fatal(err)
 	}
@@ -87,5 +87,16 @@ func TestProbeConfig(t *testing.T) {
 	}
 	if err := c.Validate(); err == nil {
 		t.Fatal("hub/token missing")
+	}
+}
+
+func TestParseHealthProbe(t *testing.T) {
+	c, err := Parse([]byte("hub_url: https://x\nrole: host\ntoken: a\n"))
+	if err != nil || !c.HealthProbe || c.Services != nil {
+		t.Fatalf("default %+v err=%v", c, err)
+	}
+	c, _ = Parse([]byte("health_probe: false\nservices:\n  - myapp-worker\n  - 'queue'\nrole: host\n"))
+	if c.HealthProbe || !reflect.DeepEqual(c.Services, []string{"myapp-worker", "queue"}) || c.Role != "host" {
+		t.Fatalf("%+v", c)
 	}
 }

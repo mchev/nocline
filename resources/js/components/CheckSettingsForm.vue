@@ -7,7 +7,15 @@ import InputError from '@/components/InputError.vue';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import CheckHttpOptionsFields, {
+    type HttpCredentialsInput,
+} from '@/components/checks/CheckHttpOptionsFields.vue';
 import { checkTypeLabel } from '@/lib/checks';
+import {
+    httpCredentialsPayload,
+    httpOptionsFromConfig,
+    httpOptionsPayload,
+} from '@/lib/httpCheckOptions';
 import { t } from '@/lib/i18n';
 import type { GroupOption } from '@/types/groups';
 
@@ -18,6 +26,7 @@ export type CheckSettings = {
     target: string;
     group_id: number | null;
     host_id: number | null;
+    depends_on_check_id?: number | null;
     category: string;
     tags: string[];
     interval_sec: number;
@@ -29,13 +38,19 @@ export type CheckSettings = {
     config?: {
         latency_alert_ms?: number | null;
         latency_sustain?: number | null;
+        [key: string]: unknown;
     };
+    http_auth?: {
+        kind: 'basic' | 'bearer';
+        username: string | null;
+    } | null;
 };
 
 const props = defineProps<{
     check: CheckSettings;
     groups: GroupOption[];
     hosts: { id: number; name: string }[];
+    dependencyOptions?: { id: number; name: string }[];
     types: string[];
     categories: string[];
 }>();
@@ -48,12 +63,23 @@ const emit = defineEmits<{
 const select = 'h-10 w-full rounded-md border bg-transparent px-3 text-sm';
 const tagsInput = ref(props.check.tags.join(', '));
 
+const credentialsFrom = (c: CheckSettings): HttpCredentialsInput => ({
+    kind: c.http_auth?.kind ?? 'none',
+    username: c.http_auth?.username ?? '',
+    password: '',
+    bearer_token: '',
+});
+const httpOptions = ref(httpOptionsFromConfig(props.check.config));
+const httpCredentials = ref(credentialsFrom(props.check));
+
 const form = useForm({
     name: props.check.name,
     type: props.check.type,
     target: props.check.target,
     group_id: props.check.group_id ?? ('' as string | number),
     host_id: props.check.host_id ?? ('' as string | number),
+    depends_on_check_id:
+        props.check.depends_on_check_id ?? ('' as string | number),
     category: props.check.category,
     tags: [...props.check.tags],
     interval_sec: props.check.interval_sec,
@@ -79,6 +105,7 @@ watch(
             target: c.target,
             group_id: c.group_id ?? '',
             host_id: c.host_id ?? '',
+            depends_on_check_id: c.depends_on_check_id ?? '',
             category: c.category,
             tags: c.tags,
             interval_sec: c.interval_sec,
@@ -93,6 +120,8 @@ watch(
             },
         }).reset();
         tagsInput.value = c.tags.join(', ');
+        httpOptions.value = httpOptionsFromConfig(c.config);
+        httpCredentials.value = credentialsFrom(c);
     },
 );
 
@@ -124,6 +153,8 @@ function save() {
         group_id: d.group_id === '' ? null : d.group_id,
         host_id:
             d.type === 'heartbeat' ? null : d.host_id !== '' ? d.host_id : null,
+        depends_on_check_id:
+            d.depends_on_check_id === '' ? null : d.depends_on_check_id,
         config: {
             latency_alert_ms:
                 d.config.latency_alert_ms === '' ||
@@ -135,7 +166,16 @@ function save() {
                 d.config.latency_sustain === null
                     ? null
                     : Number(d.config.latency_sustain),
+            ...(d.type === 'http' ? httpOptionsPayload(httpOptions.value) : {}),
         },
+        ...(d.type === 'http'
+            ? {
+                  credentials: httpCredentialsPayload(
+                      httpCredentials.value,
+                      props.check.http_auth ?? null,
+                  ),
+              }
+            : {}),
     }));
 
     form.patch(CheckController.update.url(props.check.id), {
@@ -259,6 +299,12 @@ function save() {
                     :placeholder="String(form.failure_threshold)"
                 />
             </div>
+            <CheckHttpOptionsFields
+                v-model:config="httpOptions"
+                v-model:credentials="httpCredentials"
+                :errors="form.errors"
+                :stored-auth="check.http_auth ?? null"
+            />
         </template>
         <div class="field-stack">
             <Label for="check-threshold">{{
@@ -292,6 +338,34 @@ function save() {
                 <option value="any">{{ t('Any probe') }}</option>
                 <option value="all">{{ t('All probes') }}</option>
             </select>
+        </div>
+        <div
+            v-if="dependencyOptions && form.type !== 'agent'"
+            class="field-stack sm:col-span-2"
+        >
+            <Label for="check-depends-on">{{ t('Depends on') }}</Label>
+            <select
+                id="check-depends-on"
+                v-model="form.depends_on_check_id"
+                :class="select"
+            >
+                <option value="">{{ t('Nothing (independent)') }}</option>
+                <option
+                    v-for="o in dependencyOptions"
+                    :key="o.id"
+                    :value="o.id"
+                >
+                    {{ o.name }}
+                </option>
+            </select>
+            <p class="text-xs text-muted-foreground">
+                {{
+                    t(
+                        'If that check is down too, this one is shown as a consequence and sends no alert of its own. Monitors attached to a server already depend on it.',
+                    )
+                }}
+            </p>
+            <InputError :message="form.errors.depends_on_check_id" />
         </div>
         <div class="flex flex-wrap gap-2 sm:col-span-2">
             <Button type="submit" :disabled="form.processing">

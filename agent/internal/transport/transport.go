@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/nocline/nocline/agent/internal/collect"
+	"github.com/nocline/nocline/agent/internal/health"
 	"github.com/nocline/nocline/agent/internal/meta"
 	"github.com/nocline/nocline/agent/internal/update"
 )
@@ -37,6 +38,7 @@ type Batch struct {
 	WindowSec    int              `json:"window_sec"`
 	Metrics      []collect.Metric `json:"metrics"`
 	HostMeta     *meta.Snapshot   `json:"host_meta,omitempty"`
+	Health       *health.Report   `json:"health,omitempty"`
 }
 
 // permanentError : rejet définitif (4xx hors 401/408/429) — inutile de réessayer.

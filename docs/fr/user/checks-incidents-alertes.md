@@ -6,6 +6,14 @@ Types : `http` (statut, mot-clé optionnel), `tcp` (`hôte:port`), `agent` (le h
 
 Un check passe **down** après N échecs consécutifs (2 par défaut), évitant les fausses alertes ; il repasse **up** au premier succès. Seuls les changements d'état sont historisés.
 
+### Options HTTP avancées
+
+Dans **Options avancées de la requête** d'un check HTTP : méthode (GET, HEAD, POST…), en-têtes (`Nom: valeur`, un par ligne), corps de requête, suivi des redirections, vérification TLS, code HTTP attendu, mot-clé que la page doit (ou ne doit pas) contenir, **champ JSON** à lire (`data.status`, `items.0.id`) avec valeur attendue optionnelle, et authentification (identifiant/mot de passe ou jeton Bearer — chiffrés, jamais ré-affichés).
+
+### Dépendances
+
+**Dépend de** (réglages du check) indique qu'un check ne peut pas fonctionner sans un autre — par ex. un site derrière un répartiteur de charge. Les moniteurs rattachés à un serveur dépendent déjà de l'agent de ce serveur. Si le parent est aussi en panne, l'incident enfant est marqué comme **conséquence** : pas d'alerte propre, et l'incident parent le liste (« Également touchés »). Les alertes d'un check qui a un parent attendent environ 2 minutes, le temps que la panne du parent soit confirmée.
+
 Si un site web répond **HTTP 502 ou 503** (souvent le mode maintenance WordPress), Nocline le classe en **maintenance HTTP** (pastille orange) plutôt qu’en panne : les incidents et alertes précisent qu’il s’agit d’une indisponibilité volontaire, pas d’un crash. Pour accepter un 503 comme « en ligne », vous pouvez aussi définir un code attendu dans les réglages avancés du check.
 
 ### Organiser ses checks
@@ -23,11 +31,17 @@ La page Hosts propose le même groupement par groupe, la recherche, les tags et 
 
 ## Incidents
 
-Une panne ouvre un incident (un seul par check tant qu'il dure) ; le retour à la normale le résout. Un `tech` ou `admin` peut l'**acquitter** depuis le menu _Incidents_.
+Une panne ouvre un incident (un seul par check tant qu'il dure) ; le retour à la normale le résout. La page **Incidents** résume les 30 derniers jours (nombre, délai moyen de prise en charge, durée moyenne des pannes) et liste les incidents ouverts ou tous, avec leurs conséquences regroupées sous la cause.
+
+Chaque incident a sa page : chronologie (ouverture, changements d'état, alertes envoyées ou en échec, acquittement, notes, résolution), cause ou conséquences, et actions pour `tech` et `admin` : **acquitter**, ajouter une **note**, ou **clore** à la main avec une note optionnelle (si le check échoue encore, il reste silencieux jusqu'à son rétablissement). Toutes les pages se rafraîchissent seules.
 
 ## Alertes
 
-Menu **Alertes** (admin) : canaux **e-mail (SMTP)**, **Slack**, **Discord**, **Brevo** (API) et **webhook** JSON générique.
+Menu **Alertes** (admin) : canaux **e-mail (SMTP)**, **Slack**, **Discord**, **Microsoft Teams** (webhook Workflows), **Telegram** (bot), **ntfy**, **Gotify**, **Brevo** (API), **webhook** JSON générique et **notifications téléphone et navigateur** (ci-dessous). Les messages renvoient vers la page de l'incident.
+
+### Notifications téléphone et navigateur
+
+Nocline s'installe comme une app (menu du navigateur → _Installer_ / _Sur l'écran d'accueil_). Dans **Paramètres → Profil → Notifications sur cet appareil**, cliquez **Activer les notifications** : les alertes s'affichent alors sur ce téléphone ou cet ordinateur, même Nocline fermé. Le canal est créé automatiquement la première fois ; un admin peut le suspendre depuis la page **Alertes**. Sur iPhone/iPad, ajoutez d'abord Nocline à l'écran d'accueil (iOS 16.4+). HTTPS obligatoire. La paire de clés est générée une fois et conservée dans `storage/app/private/webpush-vapid.json` (ou définissez `NOCLINE_WEBPUSH_PUBLIC_KEY` / `NOCLINE_WEBPUSH_PRIVATE_KEY`).
 
 ### Canaux par groupe
 

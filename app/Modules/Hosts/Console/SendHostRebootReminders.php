@@ -34,6 +34,7 @@ class SendHostRebootReminders extends Command
         $lines = [];
 
         Host::query()
+            ->active()
             ->whereNotNull('enrolled_at')
             ->orderBy('name')
             ->each(function (Host $host) use (&$lines): void {

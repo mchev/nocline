@@ -4,6 +4,7 @@ namespace App\Modules\Checks\Services;
 
 use App\Modules\Checks\Enums\CheckType;
 use App\Modules\Checks\Models\Check;
+use App\Modules\Checks\Support\HttpCheckOptions;
 use Illuminate\Support\Facades\Http;
 use Throwable;
 
@@ -31,23 +32,29 @@ class CheckExecutor
      */
     private function http(Check $check): array
     {
+        $options = HttpCheckOptions::fromCheck($check);
         $start = hrtime(true);
 
         try {
-            $response = Http::timeout($check->timeout_sec)->withoutRedirecting()->get($check->target);
-            $latency = (int) round((hrtime(true) - $start) / 1e6);
-            $expected = $check->config['expected_status'] ?? null;
-            $statusOk = $expected !== null
-                ? $response->status() === (int) $expected
-                : $response->status() < 400;
-            $keyword = $check->config['keyword'] ?? null;
-            $keywordOk = $keyword === null || str_contains($response->body(), $keyword);
+            $request = Http::timeout($check->timeout_sec)
+                ->withHeaders(['User-Agent' => 'nocline-hub/1', ...$options->headers]);
 
-            $error = match (true) {
-                ! $statusOk => "HTTP {$response->status()}",
-                ! $keywordOk => 'Keyword not found',
-                default => null,
-            };
+            $request = $options->followRedirects ? $request->withOptions(['allow_redirects' => ['max' => 5]]) : $request->withoutRedirecting();
+            $request = $options->verifyTls ? $request : $request->withoutVerifying();
+
+            if ($options->bearerToken !== null) {
+                $request = $request->withToken($options->bearerToken);
+            } elseif ($options->username !== null) {
+                $request = $request->withBasicAuth($options->username, (string) $options->password);
+            }
+
+            if ($options->body !== null) {
+                $request = $request->withBody($options->body, $options->headers['Content-Type'] ?? 'application/json');
+            }
+
+            $response = $request->send($options->method, $check->target);
+            $latency = (int) round((hrtime(true) - $start) / 1e6);
+            $error = $options->failureFor($response->status(), $options->needsBody() ? mb_strcut($response->body(), 0, 1048576) : null);
 
             return [
                 'ok' => $error === null,

@@ -4,7 +4,16 @@ import { t } from '@/lib/i18n';
  * Plain-words label of a check type; scheduled tasks are stored as "heartbeat".
  */
 export function checkTypeLabel(type: string): string {
-    return type === 'heartbeat' ? t('Scheduled task') : type;
+    switch (type) {
+        case 'heartbeat':
+            return t('Scheduled task');
+        case 'service':
+            return t('System service');
+        case 'container':
+            return t('Container');
+        default:
+            return type;
+    }
 }
 
 /**

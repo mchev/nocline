@@ -10,9 +10,13 @@ Les **groupes** (voir [Surveiller](surveiller.md#ranger-dans-des-groupes)) perme
 
 _Révoquer_ invalide le jeton permanent (l'agent reçoit 401). Aucun port entrant n'est nécessaire : l'agent envoie vers le hub (HTTPS).
 
+## Archiver un serveur (admin)
+
+Vous retirez une machine mais voulez garder son historique ? **Archivez-la** (depuis la modale de suppression ou la liste des serveurs) : plus de checks ni d'alertes, les incidents ouverts sont clos sans notification « résolu », et le serveur disparaît du tableau de bord, des listes et du wallboard. **Hosts → Archivés** les liste ; **Restaurer** relance la surveillance.
+
 ## Supprimer un serveur (admin)
 
-Liste **Hosts** ou fiche serveur → **Supprimer le serveur** (modale). Effets côté hub : enregistrement et jeton API supprimés, historique métriques effacé ; les moniteurs liés restent mais ne sont plus rattachés à ce serveur. L'agent **continue de tourner** sur la machine tant que vous ne l'arrêtez pas : la modale propose des commandes `systemd` pour désinstaller le service, le binaire (`/usr/local/bin/nocline-agent`) et la config (`/etc/nocline-agent/`).
+Liste **Hosts** ou fiche serveur → **Supprimer le serveur** (modale). Effets côté hub : enregistrement et jeton API supprimés, historique métriques effacé, checks propres au serveur (présence de l'agent, charge, services) supprimés avec leurs incidents ; les moniteurs liés restent mais ne sont plus rattachés à ce serveur. L'agent **continue de tourner** sur la machine tant que vous ne l'arrêtez pas : la modale propose des commandes `systemd` pour désinstaller le service, le binaire (`/usr/local/bin/nocline-agent`) et la config (`/etc/nocline-agent/`).
 
 ## Mettre à jour l'agent
 
@@ -34,8 +38,22 @@ Environ **une fois par heure**, l’agent signale si le système demande un rebo
 
 Sur la **fiche serveur**, le graphique **Charge serveur (CPU, RAM, disque)** affiche l’évolution sur **24 h**, **7 jours** ou **30 jours** (rollups 1 min, 5 min ou 1 h selon la période). Utile pour remonter un pic ou une saturation autour d’un incident.
 
+## Services, conteneurs et disques
+
+Le panneau **Santé du système** de la fiche serveur affiche, rafraîchi environ chaque minute :
+
+- **Services** : les services serveur courants sous systemd (nginx, PHP-FPM, MySQL/MariaDB, PostgreSQL, Redis, Supervisor, Horizon, cron, SSH…) sont détectés automatiquement. Ajoutez les vôtres avec `services: [mon-worker]` dans `/etc/nocline-agent/config.yaml`.
+- **Conteneurs** : les conteneurs Docker d'un projet Compose, ou portant l'étiquette `nocline.monitor=true` (`nocline.monitor=false` en exclut un).
+- **Disques** : chaque partition réelle avec son remplissage (et les inodes quand ils s'épuisent).
+- **Processus les plus gourmands** : relevés uniquement pendant un pic CPU ou mémoire, pour savoir qui l'a causé.
+- Swap, attente disque (iowait) et trafic réseau.
+
+Chaque service et conteneur est surveillé comme un moniteur : s'il reste arrêté, planté, en mauvaise santé ou en redémarrage pendant environ **2 minutes**, un incident s'ouvre et vos canaux sont alertés. Un élément ne vous intéresse pas ? **Ignorer** sur la fiche serveur (**Surveiller** pour le réactiver). Les éléments qui disparaissent du serveur sont retirés au bout d'un jour.
+
+Tout est en lecture seule et léger : un `systemctl show` et un appel à l'API Docker par minute. Désactivation : `health_probe: false` dans la config de l'agent.
+
 ## Alertes de charge (CPU, RAM, disque)
 
-Par défaut, Nocline ouvre un incident (et envoie vos canaux d’alerte) si **CPU, RAM ou disque** dépassent **90 %** pendant **5 minutes** consécutives (moyenne par minute). Réglage par serveur : fiche **Hosts → Alertes de charge** (seuils, durée, charge 1 min optionnelle). Les sparklines utilisent ces seuils pour le code couleur.
+Par défaut, Nocline ouvre un incident (et envoie vos canaux d’alerte) si **CPU, RAM ou disque** (la partition la plus pleine) dépassent **90 %** pendant **5 minutes** consécutives (moyenne par minute). Réglage par serveur : fiche **Hosts → Alertes de charge** (seuils, durée, charge 1 min optionnelle). Les sparklines utilisent ces seuils pour le code couleur.
 
-Toutes les 30 s l'agent envoie des agrégats réduits (min/max/moyenne/p95) de `cpu.usage_pct`, `mem.used_bytes`, `mem.used_pct`, `disk.used_pct`, `disk.used_bytes`, `disk.total_bytes`, `load.1m`. Le hub ne conserve que des rollups : 1 min pendant 7 jours, 5 min pendant 90 jours, 1 h pendant 2 ans. Compilation de l'agent : voir `agent/README.md`.
+Toutes les 30 s l'agent envoie des agrégats réduits (min/max/moyenne/p95) de `cpu.usage_pct`, `cpu.iowait_pct`, `mem.used_bytes`, `mem.used_pct`, `swap.used_pct`, `disk.used_pct`, `disk.used_bytes`, `disk.total_bytes`, `disk.max_used_pct`, `disk.max_inodes_pct`, `net.rx_bytes_per_sec`, `net.tx_bytes_per_sec`, `load.1m`. Le hub ne conserve que des rollups : 1 min pendant 7 jours, 5 min pendant 90 jours, 1 h pendant 2 ans. Compilation de l'agent : voir `agent/README.md`.
