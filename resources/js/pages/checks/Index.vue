@@ -97,11 +97,8 @@ function readStorage<T>(key: string): Partial<T> {
     }
 }
 
-const pick = <T extends string>(
-    value: unknown,
-    allowed: T[],
-    fallback: T,
-): T => (allowed.includes(value as T) ? (value as T) : fallback);
+const pick = <T extends string>(value: unknown, allowed: T[], fallback: T): T =>
+    allowed.includes(value as T) ? (value as T) : fallback;
 
 function loadView(): View {
     const s = readStorage<Record<string, unknown>>(VIEW_KEY);

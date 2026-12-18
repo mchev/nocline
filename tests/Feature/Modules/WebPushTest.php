@@ -32,9 +32,11 @@ function fakePushService(array $responses): void
  */
 function browserSubscription(string $id = 'abc'): array
 {
+    $keys = PushSubscription::factory()->make(['user_id' => null]);
+
     return [
         'endpoint' => 'https://push.example.test/send/'.$id,
-        'keys' => ['p256dh' => 'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM', 'auth' => 'tBHItJI5svbpez7KI4CCXg'],
+        'keys' => ['p256dh' => $keys->public_key, 'auth' => $keys->auth_token],
         'content_encoding' => 'aes128gcm',
         'device' => 'Firefox · Android',
     ];

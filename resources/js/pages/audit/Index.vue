@@ -143,9 +143,7 @@ function reset(): void {
         <div v-else class="overflow-x-auto surface">
             <table class="table-clean">
                 <caption class="sr-only">
-                    {{
-                        $t('Activity log')
-                    }}
+                    {{ $t('Activity log') }}
                 </caption>
                 <thead>
                     <tr>

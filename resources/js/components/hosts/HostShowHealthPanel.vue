@@ -372,9 +372,7 @@ const topAt = computed(() =>
                 <div class="grid gap-4 sm:grid-cols-2">
                     <table class="w-full text-sm">
                         <caption class="sr-only">
-                            {{
-                                t('CPU')
-                            }}
+                            {{ t('CPU') }}
                         </caption>
                         <thead>
                             <tr class="text-left text-xs text-muted-foreground">
@@ -398,9 +396,7 @@ const topAt = computed(() =>
                     </table>
                     <table class="w-full text-sm">
                         <caption class="sr-only">
-                            {{
-                                t('RAM')
-                            }}
+                            {{ t('RAM') }}
                         </caption>
                         <thead>
                             <tr class="text-left text-xs text-muted-foreground">

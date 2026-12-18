@@ -111,9 +111,7 @@ const select =
         <div v-else class="overflow-x-auto surface">
             <table class="table-clean">
                 <caption class="sr-only">
-                    {{
-                        $t('Users')
-                    }}
+                    {{ $t('Users') }}
                 </caption>
                 <thead>
                     <tr>
