@@ -4,6 +4,10 @@ Format : [Keep a Changelog](https://keepachangelog.com), versions [SemVer](https
 
 ## [Unreleased]
 
+### Added
+
+- Recherche globale (⌘K / Ctrl K) : moniteurs, serveurs, incidents, groupes, canaux et pages, avec actions rapides (acquitter, clore, pause, snooze, archiver) selon le rôle.
+
 ## [1.0.0] - 2026-12-17
 
 ### Added

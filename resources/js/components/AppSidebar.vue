@@ -9,6 +9,7 @@ import {
     KeyRound,
     LayoutGrid,
     Radar,
+    Search,
     Server,
     Siren,
     Tv,
@@ -27,6 +28,7 @@ import {
     SidebarMenuButton,
     SidebarMenuItem,
 } from '@/components/ui/sidebar';
+import { useCommandPalette } from '@/composables/useCommandPalette';
 import { t } from '@/lib/i18n';
 import { dashboard } from '@/routes';
 import { index as channelsIndex } from '@/routes/alertes/channels';
@@ -42,6 +44,10 @@ import { index as statusPagesIndex } from '@/routes/status-pages';
 import { index as wallboardsIndex } from '@/routes/wallboards';
 
 const page = usePage();
+const { show: showSearch } = useCommandPalette();
+const isMac =
+    typeof navigator !== 'undefined' &&
+    /Mac|iPhone|iPad/.test(navigator.platform);
 const role = computed(() => page.props.auth.user.role);
 const canManage = computed(() => role.value !== 'viewer');
 
@@ -118,6 +124,22 @@ const navSections = computed<NavSection[]>(() => {
         </SidebarHeader>
 
         <SidebarContent>
+            <SidebarMenu class="px-2 pb-1">
+                <SidebarMenuItem>
+                    <SidebarMenuButton
+                        :tooltip="t('Search')"
+                        class="text-muted-foreground"
+                        @click="showSearch"
+                    >
+                        <Search />
+                        <span>{{ t('Search') }}</span>
+                        <kbd
+                            class="ml-auto rounded border px-1.5 py-0.5 text-[10px] group-data-[collapsible=icon]:hidden"
+                            >{{ isMac ? '⌘K' : 'Ctrl K' }}</kbd
+                        >
+                    </SidebarMenuButton>
+                </SidebarMenuItem>
+            </SidebarMenu>
             <NavMain :sections="navSections" />
         </SidebarContent>
 

@@ -31,6 +31,12 @@ When something goes down, Nocline opens an [incident](checks-incidents-alerts) a
 - **Status page** for a client → [Maintenance and status pages](maintenance-and-status)
 - **Coming from Uptime Kuma?** → [Migration guide](../migration-kuma)
 
+## Search and quick actions
+
+Press **⌘K** (Mac) or **Ctrl K** — or click **Search** in the sidebar — from any page. With nothing typed you see the open incidents and the main pages. Type to find monitors (name or address), servers, incidents (title or last error), groups, and alert channels (admins and techs); accents and case do not matter.
+
+Use **↑ ↓** to move and **Enter** to open. On a result, **Tab** cycles through its **quick actions**, shown only if your role allows them: acknowledge or close an incident, pause/resume a monitor or snooze its alerts for 4 hours, archive or restore a server. Closing an incident and archiving a server ask for confirmation.
+
 ## What runs in the background
 
 Checks, SSL/domain scans, renewal reminders, and metric rollups need a **queue worker** and the **scheduler** (Docker Compose includes them; on a VPS use Supervisor or systemd). If nothing seems to run on a schedule, verify those two processes first → [Production checklist](../deploy/hub).

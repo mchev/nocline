@@ -1099,5 +1099,17 @@
     "ongoing for :d": "en cours depuis :d",
     "peak :value": "pic :value",
     "— no separate alert was sent.": "— aucune alerte séparée n'a été envoyée.",
-    "•••••• (saved, leave blank to keep)": "•••••• (enregistré, laisser vide pour conserver)"
+    "•••••• (saved, leave blank to keep)": "•••••• (enregistré, laisser vide pour conserver)",
+    "Alert channel": "Canal d'alerte",
+    "Archive this server? It stops being monitored; its history is kept.": "Archiver ce serveur ? Il n'est plus surveillé ; son historique est conservé.",
+    "Archived": "Archivé",
+    "Close this incident by hand?": "Clore cet incident à la main ?",
+    "Find monitors, servers and incidents, jump to a page, or run a quick action.": "Trouvez des moniteurs, serveurs et incidents, allez à une page ou lancez une action rapide.",
+    "Go to": "Aller à",
+    "No results.": "Aucun résultat.",
+    "Open incident": "Incident ouvert",
+    "Resolved incident": "Incident résolu",
+    "Search monitors, servers, incidents…": "Rechercher moniteurs, serveurs, incidents…",
+    "navigate": "naviguer",
+    "quick actions": "actions rapides"
 }

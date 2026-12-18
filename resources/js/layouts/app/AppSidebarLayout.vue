@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import AppContent from '@/components/AppContent.vue';
+import CommandPalette from '@/components/CommandPalette.vue';
 import AppShell from '@/components/AppShell.vue';
 import AppSidebar from '@/components/AppSidebar.vue';
 import UpdateBanner from '@/components/UpdateBanner.vue';
@@ -21,6 +22,7 @@ import { Toaster } from '@/components/ui/sonner';
                 <slot />
             </div>
         </AppContent>
+        <CommandPalette />
         <Toaster />
     </AppShell>
 </template>
