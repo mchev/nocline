@@ -15,7 +15,7 @@ Seules les sondes actives, ayant répondu récemment, comptent dans le quorum. C
 
 ## Wallboard
 
-Menu **Wallboards** (admin) : créer un écran (optionnellement limité à un groupe, sous-groupes compris). L'URL `…/wallboard/wb_…` est affichée **une seule fois** à la création (ou après _Nouvelle URL_) — conservez-la ; elle sert de secret. **Nouvelle URL** régénère le jeton si vous l'avez perdu ; l'ancien lien cesse de fonctionner tout de suite. **Révoquer** = supprimer l'écran. Ouvrez l'URL en plein écran sur la TV ou Raspberry : aucune connexion n'est nécessaire (navigateur Chromium récent conseillé pour le kiosk).
+Menu **Wallboards** (admin) : créer un écran (optionnellement limité à un groupe, sous-groupes compris). L'URL `…/wallboard/wb_…` est affichée à la création — conservez-la ; elle sert de secret. Un admin peut la ré-afficher avec **Afficher l'URL** (le jeton est stocké chiffré ; les wallboards créés avant la 1.1 demandent une fois **Nouvelle URL**). **Nouvelle URL** régénère le jeton ; l'ancien lien cesse de fonctionner tout de suite. **Rafraîchir les écrans** (admin ou tech) recharge chaque écran qui affiche le wallboard en ~10 secondes — pratique après un changement de mise en page ou d'options. **Révoquer** = supprimer l'écran. Ouvrez l'URL en plein écran sur la TV ou Raspberry : aucune connexion n'est nécessaire (navigateur Chromium récent conseillé pour le kiosk).
 
 Sur une borne tactile, masquez le curseur système (`unclutter -idle 0.01 -root`) et, si besoin, ajustez `--force-device-scale-factor` dans le lanceur Chromium.
 

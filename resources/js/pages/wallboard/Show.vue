@@ -57,6 +57,8 @@ const props = defineProps<{
     token: string;
     name: string;
     hubRevision: string;
+    /** Changes when an admin forces a refresh from the app. */
+    reloadRev: number | null;
 }>();
 
 const STALE_AFTER_MS = 90_000;
@@ -79,8 +81,14 @@ async function refresh() {
         if (!res.ok) {
             throw new Error(String(res.status));
         }
-        const json = (await res.json()) as Payload & { hub_revision?: string };
-        if (json.hub_revision && json.hub_revision !== props.hubRevision) {
+        const json = (await res.json()) as Payload & {
+            hub_revision?: string;
+            reload_rev?: number | null;
+        };
+        if (
+            (json.hub_revision && json.hub_revision !== props.hubRevision) ||
+            (json.reload_rev ?? null) !== props.reloadRev
+        ) {
             window.location.reload();
 
             return;

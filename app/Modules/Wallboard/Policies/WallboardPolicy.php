@@ -16,6 +16,16 @@ class WallboardPolicy
         return $user->isAdmin();
     }
 
+    public function refresh(User $user): bool
+    {
+        return $user->canManage();
+    }
+
+    public function reveal(User $user): bool
+    {
+        return $user->isAdmin();
+    }
+
     public function update(User $user): bool
     {
         return $user->isAdmin();

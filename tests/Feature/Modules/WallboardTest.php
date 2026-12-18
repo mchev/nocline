@@ -263,3 +263,44 @@ it('hides sections switched off and lists consequences and recoveries apart', fu
         ->and($json['hosts'])->toBe([])
         ->and($json['options']['show_sites'])->toBeFalse();
 });
+
+it('lets an admin show the screen url again, but not on wallboards created before it was stored', function () {
+    ['wallboard' => $wallboard, 'token' => $token] = Wallboard::createWithToken(['name' => 'NOC']);
+    $admin = User::factory()->admin()->create();
+
+    $this->actingAs($admin)->post(route('wallboards.reveal', $wallboard))
+        ->assertSessionHas('wallboard_url', route('wallboard.show', $token));
+
+    $this->actingAs(User::factory()->tech()->create())->post(route('wallboards.reveal', $wallboard))->assertForbidden();
+
+    $wallboard->forceFill(['token_encrypted' => null])->save();
+    $this->actingAs($admin)->post(route('wallboards.reveal', $wallboard))->assertSessionMissing('wallboard_url');
+    $this->actingAs($admin)->get(route('wallboards.index'))
+        ->assertInertia(fn ($page) => $page->where('wallboards.0.has_url', false));
+
+    expect(Wallboard::query()->first()->toArray())->not->toHaveKeys(['token_hash', 'token_encrypted']);
+});
+
+it('keeps the new url retrievable after regenerating it', function () {
+    ['wallboard' => $wallboard] = Wallboard::createWithToken(['name' => 'NOC']);
+    $new = $wallboard->regenerateToken();
+
+    $this->actingAs(User::factory()->admin()->create())->post(route('wallboards.reveal', $wallboard))
+        ->assertSessionHas('wallboard_url', route('wallboard.show', $new));
+});
+
+it('tells open screens to reload when someone forces a refresh', function () {
+    ['wallboard' => $wallboard, 'token' => $token] = Wallboard::createWithToken(['name' => 'NOC']);
+
+    $this->getJson(route('api.wallboard', $token))->assertJsonPath('reload_rev', null);
+    $this->get(route('wallboard.show', $token))->assertInertia(fn ($page) => $page->where('reloadRev', null));
+
+    $this->actingAs(User::factory()->create())->post(route('wallboards.refresh', $wallboard))->assertForbidden();
+
+    $this->travel(5)->seconds();
+    $this->actingAs(User::factory()->tech()->create())->post(route('wallboards.refresh', $wallboard))->assertRedirect();
+
+    $rev = $this->getJson(route('api.wallboard', $token))->json('reload_rev');
+    expect($rev)->toBe($wallboard->fresh()->reloaded_at->timestamp)->not->toBeNull();
+    $this->get(route('wallboard.show', $token))->assertInertia(fn ($page) => $page->where('reloadRev', $rev));
+});

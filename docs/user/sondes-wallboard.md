@@ -15,7 +15,7 @@ Only active probes that responded recently count in the quorum. Each probe keeps
 
 ## Wallboard
 
-**Wallboards** menu (admin): create a screen (optionally scoped to one group, sub-groups included). The `…/wallboard/wb_…` URL is shown **once** on create (or after _New URL_) — keep it; it acts as the secret. **New URL** regenerates the token if you lost it; the old link stops immediately. **Revoke** deletes the screen. Open the URL fullscreen on a TV or Raspberry Pi — no login (recent Chromium recommended for kiosk).
+**Wallboards** menu (admin): create a screen (optionally scoped to one group, sub-groups included). The `…/wallboard/wb_…` URL is shown on create — keep it; it acts as the secret. An admin can show it again with **Show URL** (the token is stored encrypted; wallboards created before 1.1 need **New URL** once). **New URL** regenerates the token; the old link stops immediately. **Refresh screens** (admin or tech) reloads every screen showing the wallboard within ~10 seconds — handy after a layout or option change. **Revoke** deletes the screen. Open the URL fullscreen on a TV or Raspberry Pi — no login (recent Chromium recommended for kiosk).
 
 On a touch kiosk, hide the system cursor (`unclutter -idle 0.01 -root`) and tweak Chromium’s `--force-device-scale-factor` if needed.
 

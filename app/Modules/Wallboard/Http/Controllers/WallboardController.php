@@ -31,6 +31,7 @@ class WallboardController extends Controller
                     'name' => $w->name,
                     'group' => $w->group?->name,
                     'options' => WallboardOptions::resolve($w->options),
+                    'has_url' => $w->secretToken() !== null,
                 ]),
             'groups' => Group::options(),
         ]);
@@ -75,6 +76,39 @@ class WallboardController extends Controller
         return back();
     }
 
+    /**
+     * Ask every screen showing this wallboard to reload itself (picked up on its next 10 s poll).
+     */
+    public function refresh(Wallboard $wallboard): RedirectResponse
+    {
+        $this->authorize('refresh', $wallboard);
+
+        $wallboard->forceFill(['reloaded_at' => now()])->save();
+        Cache::forget("wallboard:{$wallboard->id}");
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Screens will reload within a few seconds.')]);
+
+        return back();
+    }
+
+    /**
+     * Show the screen URL again (admin only). Older wallboards never stored their token: they need "New URL" once.
+     */
+    public function reveal(Wallboard $wallboard): RedirectResponse
+    {
+        $this->authorize('reveal', $wallboard);
+
+        $token = $wallboard->secretToken();
+
+        if ($token === null) {
+            Inertia::flash('toast', ['type' => 'error', 'message' => __('This URL was never stored. Use “New URL” once: it can then be shown again.')]);
+
+            return back();
+        }
+
+        return back()->with('wallboard_url', route('wallboard.show', $token));
+    }
+
     public function destroy(Wallboard $wallboard): RedirectResponse
     {
         $this->authorize('delete', $wallboard);
@@ -105,6 +139,7 @@ class WallboardController extends Controller
             'token' => $token,
             'name' => $wallboard->name,
             'hubRevision' => app(HubRevision::class)->current(),
+            'reloadRev' => $wallboard->reloaded_at?->timestamp,
         ]);
     }
 
@@ -115,6 +150,7 @@ class WallboardController extends Controller
         return response()->json([
             ...$aggregator->payload($wallboard, $token),
             'hub_revision' => app(HubRevision::class)->current(),
+            'reload_rev' => $wallboard->reloaded_at?->timestamp,
         ])->header('Cache-Control', 'no-store');
     }
 

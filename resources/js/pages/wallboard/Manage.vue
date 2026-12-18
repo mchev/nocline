@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Form, Head, router, usePage } from '@inertiajs/vue3';
-import { Copy, Tv } from '@lucide/vue';
+import { Copy, RefreshCw, Tv } from '@lucide/vue';
 import { computed } from 'vue';
 import WallboardController from '@/actions/App/Modules/Wallboard/Http/Controllers/WallboardController';
 import { Button } from '@/components/ui/button';
@@ -26,6 +26,7 @@ defineProps<{
         name: string;
         group: string | null;
         options: WallboardOptions;
+        has_url: boolean;
     }[];
     groups: GroupOption[];
 }>();
@@ -78,6 +79,22 @@ function copyUrl() {
     }
 }
 
+function refreshScreens(id: number) {
+    router.post(
+        WallboardController.refresh.url(id),
+        {},
+        { preserveScroll: true },
+    );
+}
+
+function showUrl(id: number) {
+    router.post(
+        WallboardController.reveal.url(id),
+        {},
+        { preserveScroll: true },
+    );
+}
+
 function regenerate(w: { id: number; name: string }) {
     if (
         !confirm(
@@ -119,7 +136,11 @@ function regenerate(w: { id: number; name: string }) {
             role="status"
         >
             <p class="font-medium">
-                {{ $t('Screen URL (shown once, keep it safe)') }}
+                {{
+                    $t(
+                        'Screen URL — keep it safe: anyone with it can see this wallboard',
+                    )
+                }}
             </p>
             <div class="mt-2 flex items-start gap-2">
                 <code
@@ -259,6 +280,29 @@ function regenerate(w: { id: number; name: string }) {
                         </label>
                     </div>
                 </details>
+                <div class="flex flex-wrap items-center gap-1">
+                    <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        :title="
+                            $t('Reload every screen showing this wallboard')
+                        "
+                        @click="refreshScreens(w.id)"
+                    >
+                        <RefreshCw class="size-4" aria-hidden="true" />
+                        {{ $t('Refresh screens') }}
+                    </Button>
+                    <Button
+                        v-if="isAdmin && w.has_url"
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        @click="showUrl(w.id)"
+                    >
+                        {{ $t('Show URL') }}
+                    </Button>
+                </div>
                 <div v-if="isAdmin" class="flex flex-wrap items-center gap-1">
                     <Button
                         type="button"
