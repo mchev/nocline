@@ -11,11 +11,25 @@ defineProps<{
     chartLoading: boolean;
     chartPoints: HostMetricPoint[];
     chartEndAt: string;
+    alerts?: {
+        cpu_pct: number;
+        mem_pct: number;
+        disk_pct: number;
+        load_1m?: number | null;
+    } | null;
 }>();
 
 const emit = defineEmits<{
     hoursChange: [hours: number];
 }>();
+
+const ranges = [
+    { hours: 1, label: '1 h' },
+    { hours: 6, label: '6 h' },
+    { hours: 24, label: '24 h' },
+    { hours: 168, label: '7 d' },
+    { hours: 720, label: '30 d' },
+];
 </script>
 
 <template>
@@ -25,39 +39,49 @@ const emit = defineEmits<{
         :aria-label="t('Server load (CPU, RAM, disk)')"
     >
         <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h2 class="text-sm font-semibold">
+            <h2 class="flex items-center gap-2 text-sm font-semibold">
                 {{ t('Server load (CPU, RAM, disk)') }}
-            </h2>
-            <label class="flex items-center gap-2 text-sm">
-                <span class="text-muted-foreground">{{ t('Range') }}</span>
-                <select
-                    class="h-9 rounded-md border bg-transparent px-2 text-sm"
-                    :value="chartHours"
-                    :disabled="chartLoading"
-                    @change="
-                        emit(
-                            'hoursChange',
-                            Number(($event.target as HTMLSelectElement).value),
-                        )
-                    "
+                <span
+                    v-if="chartHours <= 24"
+                    class="chip text-[10px] chip-success"
+                    :title="t('Refreshes automatically')"
                 >
-                    <option :value="24">{{ t('24 hours') }}</option>
-                    <option :value="168">{{ t('7 days') }}</option>
-                    <option :value="720">{{ t('30 days') }}</option>
-                </select>
-            </label>
+                    {{ t('Live') }}
+                </span>
+                <LoaderCircle
+                    v-if="chartLoading"
+                    class="size-3.5 animate-spin text-muted-foreground"
+                    aria-hidden="true"
+                />
+            </h2>
+            <div
+                class="inline-flex rounded-md border p-0.5"
+                role="group"
+                :aria-label="t('Range')"
+            >
+                <button
+                    v-for="r in ranges"
+                    :key="r.hours"
+                    type="button"
+                    class="rounded px-2.5 py-1 text-xs font-medium transition-colors"
+                    :class="
+                        chartHours === r.hours
+                            ? 'bg-primary text-primary-foreground'
+                            : 'text-muted-foreground hover:text-foreground'
+                    "
+                    :aria-pressed="chartHours === r.hours"
+                    @click="emit('hoursChange', r.hours)"
+                >
+                    {{ r.label }}
+                </button>
+            </div>
         </div>
-        <div v-if="chartLoading" class="flex justify-center py-8">
-            <LoaderCircle
-                class="size-8 animate-spin text-muted-foreground"
-                aria-hidden="true"
-            />
-        </div>
+
         <HostMetricsChart
-            v-else
             :points="chartPoints"
             :hours="chartHours"
             :end-at="chartEndAt"
+            :alerts="alerts"
         />
         <p
             v-if="!chartLoading && chartPoints.length === 0"

@@ -102,3 +102,30 @@ it('links and unlinks a non-agent check to a host', function () {
 
     expect($check->refresh()->host_id)->toBeNull();
 });
+
+it('links several checks at once and refuses ones that belong to another host', function () {
+    $user = User::factory()->tech()->create();
+    $host = Host::factory()->create();
+    $other = Host::factory()->create();
+    $free = Check::factory()->count(2)->create(['type' => CheckType::Http, 'host_id' => null]);
+    $taken = Check::factory()->create(['type' => CheckType::Http, 'host_id' => $other->id]);
+
+    $this->actingAs($user)
+        ->post(route('hosts.attach-check', $host), ['check_ids' => [$free[0]->id, $taken->id]])
+        ->assertStatus(422);
+    expect($free[0]->refresh()->host_id)->toBeNull();
+
+    $this->actingAs($user)
+        ->post(route('hosts.attach-check', $host), ['check_ids' => $free->pluck('id')->all()])
+        ->assertRedirect();
+    expect(Check::query()->where('host_id', $host->id)->count())->toBe(2);
+});
+
+it('includes the load average in the metrics chart', function () {
+    $host = Host::factory()->create();
+
+    $this->actingAs(User::factory()->admin()->create())
+        ->getJson(route('hosts.metrics-chart', ['host' => $host, 'hours' => 24]))
+        ->assertOk()
+        ->assertJsonStructure(['points' => [['at', 'cpu', 'mem', 'disk', 'load']]]);
+});

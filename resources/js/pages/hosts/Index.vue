@@ -53,8 +53,10 @@ type Host = {
         cpu_pct: number;
         mem_pct: number;
         disk_pct: number;
+        load_1m?: number | null;
     };
     resource_alert?: { active: boolean; message: string | null };
+    workloads_down?: string[];
     reboot_required?: boolean;
     reboot_required_message?: string | null;
 };
@@ -434,6 +436,7 @@ const emptyMetrics = (): HostMetrics => ({
                     :metric-alerts="h.metric_alerts ?? null"
                     :resource-alert-active="h.resource_alert?.active ?? false"
                     :resource-alert-message="h.resource_alert?.message ?? null"
+                    :workloads-down="h.workloads_down ?? []"
                     :reboot-required="h.reboot_required ?? false"
                     :reboot-required-message="h.reboot_required_message ?? null"
                 >

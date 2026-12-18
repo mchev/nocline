@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { Head, router, useForm, usePage } from '@inertiajs/vue3';
-import { computed, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import type { HostMetrics } from '@/components/HostCard.vue';
+import HostVitals from '@/components/HostVitals.vue';
 import HostShowHealthPanel, {
     type HostHealthPayload,
 } from '@/components/hosts/HostShowHealthPanel.vue';
@@ -129,9 +130,9 @@ const chartPoints = ref<HostMetricPoint[]>([...props.metrics_chart.points]);
 const chartEndAt = ref(props.metrics_chart.end_at);
 const chartLoading = ref(false);
 
-async function loadMetricsChart(hours: number) {
+async function loadMetricsChart(hours: number, silent = false) {
     chartHours.value = hours;
-    chartLoading.value = true;
+    chartLoading.value = !silent;
 
     try {
         const url = new URL(
@@ -157,8 +158,62 @@ async function loadMetricsChart(hours: number) {
     }
 }
 
+let chartTimer: ReturnType<typeof setInterval> | undefined;
+
+onMounted(() => {
+    // Short ranges follow the agent: refresh quietly every 30 s while the tab is visible.
+    chartTimer = setInterval(() => {
+        if (
+            props.host.enrolled &&
+            chartHours.value <= 24 &&
+            document.visibilityState === 'visible'
+        ) {
+            void loadMetricsChart(chartHours.value, true);
+        }
+    }, 30_000);
+    const fromHash = window.location.hash.slice(1) as TabKey;
+
+    if (tabs.value.some((tab) => tab.key === fromHash)) {
+        activeTab.value = fromHash;
+    }
+});
+onBeforeUnmount(() => clearInterval(chartTimer));
+
+type TabKey = 'overview' | 'health' | 'monitors' | 'settings';
+
+const activeTab = ref<TabKey>('overview');
+const tabs = computed(() => {
+    const list: { key: TabKey; label: string; count?: number }[] = [
+        { key: 'overview', label: t('Overview') },
+    ];
+
+    if (props.host.enrolled) {
+        list.push({ key: 'health', label: t('Services & disks') });
+    }
+
+    list.push(
+        {
+            key: 'monitors',
+            label: t('Monitors'),
+            count: props.linked_checks.length,
+        },
+        { key: 'settings', label: t('Settings') },
+    );
+
+    return list;
+});
+
+function selectTab(key: TabKey) {
+    activeTab.value = key;
+    history.replaceState(null, '', `#${key}`);
+}
+
+const openIncidents = computed(
+    () => props.recent_incidents.filter((i) => i.resolved_at === null).length,
+);
+
 const tagsInput = ref(props.host.tags.join(', '));
-const attachId = ref('' as string | number);
+const attaching = ref(false);
 
 const form = useForm({
     name: props.host.name,
@@ -186,15 +241,19 @@ function save() {
     });
 }
 
-function attach() {
-    if (attachId.value === '') {
+function attach(ids: number[]) {
+    if (ids.length === 0) {
         return;
     }
 
     router.post(
         HostController.attachCheck.url(props.host.id),
-        { check_id: attachId.value },
-        { preserveScroll: true, onSuccess: () => (attachId.value = '') },
+        { check_ids: ids },
+        {
+            preserveScroll: true,
+            onStart: () => (attaching.value = true),
+            onFinish: () => (attaching.value = false),
+        },
     );
 }
 
@@ -293,9 +352,98 @@ const installHref = computed(() => `/monitor/install/${props.host.id}`);
             @archive="archiveHost"
         />
 
-        <div
-            class="grid items-start gap-6 lg:grid-cols-[minmax(0,19rem)_minmax(0,1fr)] xl:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]"
+        <nav
+            class="flex gap-1 overflow-x-auto border-b"
+            role="tablist"
+            :aria-label="t('Server sections')"
         >
+            <button
+                v-for="tab in tabs"
+                :key="tab.key"
+                type="button"
+                role="tab"
+                class="-mb-px flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-medium whitespace-nowrap transition-colors"
+                :class="
+                    activeTab === tab.key
+                        ? 'border-primary text-foreground'
+                        : 'border-transparent text-muted-foreground hover:text-foreground'
+                "
+                :aria-selected="activeTab === tab.key"
+                @click="selectTab(tab.key)"
+            >
+                {{ tab.label }}
+                <span v-if="tab.count !== undefined" class="chip">{{
+                    tab.count
+                }}</span>
+                <span
+                    v-if="tab.key === 'overview' && openIncidents"
+                    class="chip chip-danger"
+                    >{{ openIncidents }}</span
+                >
+            </button>
+        </nav>
+
+        <div
+            v-show="activeTab === 'overview'"
+            class="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]"
+        >
+            <HostShowMetricsPanel
+                :enrolled="host.enrolled"
+                :chart-hours="chartHours"
+                :chart-loading="chartLoading"
+                :chart-points="chartPoints"
+                :chart-end-at="chartEndAt"
+                :alerts="host.metric_alerts"
+                @hours-change="loadMetricsChart"
+            />
+            <div class="flex min-w-0 flex-col gap-6">
+                <section
+                    v-if="host.enrolled && host.online"
+                    class="surface p-5"
+                    :aria-label="t('Live')"
+                >
+                    <h2
+                        class="mb-3 flex items-center gap-2 text-sm font-semibold"
+                    >
+                        {{ t('Right now') }}
+                        <span class="chip text-[10px] chip-success">{{
+                            t('Live')
+                        }}</span>
+                    </h2>
+                    <HostVitals
+                        class="host-live"
+                        :metrics="host.metrics"
+                        :metric-alerts="host.metric_alerts"
+                        :resource-alert-message="
+                            host.resource_alert.active
+                                ? host.resource_alert.message
+                                : null
+                        "
+                    />
+                </section>
+                <HostShowIncidentsPanel :incidents="recent_incidents" />
+            </div>
+        </div>
+
+        <HostShowHealthPanel
+            v-if="host.enrolled"
+            v-show="activeTab === 'health'"
+            :health="health"
+            :can-manage="canManage"
+        />
+
+        <div v-show="activeTab === 'monitors'">
+            <HostShowServicesPanel
+                :linked-checks="linked_checks"
+                :attachable-checks="attachable_checks"
+                :can-manage="canManage"
+                :processing="attaching"
+                @attach="attach"
+                @detach="detach"
+            />
+        </div>
+
+        <div v-show="activeTab === 'settings'" class="max-w-3xl">
             <HostShowSettingsPanel
                 v-model:tags-input="tagsInput"
                 :form="form"
@@ -316,34 +464,13 @@ const installHref = computed(() => `/monitor/install/${props.host.id}`);
                 }"
                 @submit="save"
             />
-
-            <div class="flex min-w-0 flex-col gap-6">
-                <HostShowMetricsPanel
-                    :enrolled="host.enrolled"
-                    :chart-hours="chartHours"
-                    :chart-loading="chartLoading"
-                    :chart-points="chartPoints"
-                    :chart-end-at="chartEndAt"
-                    @hours-change="loadMetricsChart"
-                />
-
-                <HostShowHealthPanel
-                    v-if="host.enrolled"
-                    :health="health"
-                    :can-manage="canManage"
-                />
-
-                <HostShowIncidentsPanel :incidents="recent_incidents" />
-
-                <HostShowServicesPanel
-                    v-model:attach-id="attachId"
-                    :linked-checks="linked_checks"
-                    :attachable-checks="attachable_checks"
-                    :can-manage="canManage"
-                    @attach="attach"
-                    @detach="detach"
-                />
-            </div>
         </div>
     </PageContainer>
 </template>
+
+<style scoped>
+.host-live {
+    --fs: 0.95rem;
+    --hv-row: 2.2em;
+}
+</style>

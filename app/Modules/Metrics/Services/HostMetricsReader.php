@@ -178,7 +178,7 @@ class HostMetricsReader
      *     hours: int,
      *     bucket_seconds: int,
      *     end_at: string,
-     *     points: list<array{at: string, cpu: float|null, mem: float|null, disk: float|null}>
+     *     points: list<array{at: string, cpu: float|null, mem: float|null, disk: float|null, load: float|null}>
      * }
      */
     public function chart(Host $host, int $hours, ?CarbonInterface $end = null): array
@@ -190,7 +190,7 @@ class HostMetricsReader
         $startBucket = $endBucket - ($hours * 3600);
         $startBucket = $this->alignTimestamp($startBucket, $bucketSize);
 
-        $keyAlias = $this->keyAliases();
+        $keyAlias = [...$this->keyAliases(), ...array_fill_keys(self::LOAD_KEYS, 'load')];
 
         $rows = MetricRollup::query()
             ->where('host_id', $host->id)
@@ -213,21 +213,22 @@ class HostMetricsReader
             $ts = $this->alignTimestamp((int) $row->bucket_start->timestamp, $bucketSize);
 
             if (! isset($byTs[$ts])) {
-                $byTs[$ts] = ['cpu' => null, 'mem' => null, 'disk' => null];
+                $byTs[$ts] = ['cpu' => null, 'mem' => null, 'disk' => null, 'load' => null];
             }
 
-            $byTs[$ts][$short] = round((float) $row->avg, 1);
+            $byTs[$ts][$short] = round((float) $row->avg, $short === 'load' ? 2 : 1);
         }
 
         $points = [];
 
         for ($ts = $startBucket; $ts <= $endBucket; $ts += $bucketSize) {
-            $slot = $byTs[$ts] ?? ['cpu' => null, 'mem' => null, 'disk' => null];
+            $slot = $byTs[$ts] ?? ['cpu' => null, 'mem' => null, 'disk' => null, 'load' => null];
             $points[] = [
                 'at' => CarbonImmutable::createFromTimestamp($ts)->toIso8601String(),
                 'cpu' => $slot['cpu'],
                 'mem' => $slot['mem'],
                 'disk' => $slot['disk'],
+                'load' => $slot['load'],
             ];
         }
 

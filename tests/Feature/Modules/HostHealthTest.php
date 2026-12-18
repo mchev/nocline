@@ -154,3 +154,27 @@ it('maps systemd and docker states to an outcome', function (CheckType $type, ar
     'exited container' => [CheckType::Container, ['state' => 'exited'], false],
     'created container' => [CheckType::Container, ['state' => 'created'], null],
 ]);
+
+it('exposes failing workloads and alert limits on the dashboard and the servers list like the wallboard', function () {
+    $host = Host::factory()->enrolled('pha_health_dash')->create(['name' => 'web-02']);
+    $report = [
+        'cpu_cores' => 2,
+        'services' => [['name' => 'php8.3-fpm', 'state' => 'failed', 'sub' => 'failed']],
+        'containers' => [],
+        'disks' => [],
+    ];
+    pushHealth($host, 'pha_health_dash', $report);
+    pushHealth($host, 'pha_health_dash', $report);
+
+    $admin = User::factory()->admin()->create();
+
+    $this->actingAs($admin)->get(route('hosts.index'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('hosts.0.workloads_down', ['php8.3-fpm'])
+            ->has('hosts.0.metric_alerts'));
+
+    $this->actingAs($admin)->get(route('dashboard'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('overview.servers.0.workloads_down', ['php8.3-fpm'])
+            ->has('overview.servers.0.metric_alerts'));
+});

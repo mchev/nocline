@@ -1,17 +1,15 @@
 <script setup lang="ts">
 import { Link } from '@inertiajs/vue3';
-import { computed, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import AgentUpdateDialog from '@/components/AgentUpdateDialog.vue';
 import HostMetaChips from '@/components/HostMetaChips.vue';
 import HostStackChips from '@/components/HostStackChips.vue';
-import Sparkline from '@/components/ui-kit/Sparkline.vue';
+import HostVitals from '@/components/HostVitals.vue';
 import StatusDot from '@/components/ui-kit/StatusDot.vue';
-import { hostDiskParts } from '@/lib/hostDiskCaption';
-import {
-    hostMetricTone,
-    metricThresholdsFromAlert,
-} from '@/lib/hostMetricTone';
+import { hostStatus } from '@/lib/hostSummary';
+import type { HostMetricAlertLimits } from '@/lib/hostSummary';
 import { t } from '@/lib/i18n';
+import { wallboardAgo } from '@/lib/wallboardLayout';
 
 export type HostMetrics = {
     cpu: (number | null)[];
@@ -47,11 +45,9 @@ const props = withDefaults(
         /** When true, the “update available” badge opens a modal with the curl command. */
         updateCommandEnabled?: boolean;
         showAgentVersionBadge?: boolean;
-        metricAlerts?: {
-            cpu_pct: number;
-            mem_pct: number;
-            disk_pct: number;
-        } | null;
+        metricAlerts?: HostMetricAlertLimits | null;
+        /** Services / containers reported down by the agent. */
+        workloadsDown?: string[];
         resourceAlertActive?: boolean;
         resourceAlertMessage?: string | null;
         rebootRequired?: boolean;
@@ -69,6 +65,7 @@ const props = withDefaults(
         updateCommandEnabled: false,
         showAgentVersionBadge: true,
         metricAlerts: null,
+        workloadsDown: () => [],
         resourceAlertActive: false,
         resourceAlertMessage: null,
         rebootRequired: false,
@@ -76,23 +73,14 @@ const props = withDefaults(
     },
 );
 
-const cpuThresholds = computed(() =>
-    props.metricAlerts
-        ? metricThresholdsFromAlert(props.metricAlerts.cpu_pct)
-        : undefined,
-);
-const memThresholds = computed(() =>
-    props.metricAlerts
-        ? metricThresholdsFromAlert(props.metricAlerts.mem_pct)
-        : undefined,
-);
-const diskThresholds = computed(() =>
-    props.metricAlerts
-        ? metricThresholdsFromAlert(props.metricAlerts.disk_pct)
-        : undefined,
-);
-
 const updateDialogOpen = ref(false);
+const now = ref(Date.now());
+let ticker: ReturnType<typeof setInterval> | undefined;
+
+onMounted(() => {
+    ticker = setInterval(() => (now.value = Date.now()), 15_000);
+});
+onBeforeUnmount(() => clearInterval(ticker));
 
 function onUpdateBadgeClick() {
     if (props.updateCommandEnabled && props.hostId !== null) {
@@ -100,23 +88,15 @@ function onUpdateBadgeClick() {
     }
 }
 
-const status = computed(() => {
-    if (props.enrolled === false) {
-        return 'unknown' as const;
-    }
-
-    return props.online ? ('up' as const) : ('down' as const);
-});
-
-const statusLabel = computed(() => {
-    if (props.enrolled === false) {
-        return t('Not enrolled');
-    }
-
-    return props.online ? t('Online') : t('Offline');
-});
-
-const pct = (v: number | null) => (v === null ? '—' : `${Math.round(v)}%`);
+const status = computed(() =>
+    hostStatus({
+        online: props.online,
+        enrolled: props.enrolled,
+        resourceAlert: props.resourceAlertActive,
+        rebootRequired: props.rebootRequired,
+        workloadsDown: props.workloadsDown,
+    }),
+);
 
 const showMetrics = computed(
     () => props.enrolled !== false && (props.online || !props.compact),
@@ -143,43 +123,7 @@ const lastSeenLabel = computed(() => {
     return t(':n h ago', { n: Math.floor(sec / 3600) });
 });
 
-const sparkRows = computed(() => [
-    {
-        key: 'cpu',
-        label: t('CPU'),
-        now: props.metrics.cpu_now,
-        series: props.metrics.cpu,
-        display: pct(props.metrics.cpu_now),
-    },
-    {
-        key: 'mem',
-        label: t('RAM'),
-        now: props.metrics.mem_now,
-        series: props.metrics.mem,
-        display: pct(props.metrics.mem_now),
-    },
-]);
-
-const diskParts = computed(() => hostDiskParts(props.metrics));
-
-const diskTone = computed(() =>
-    hostMetricTone(props.metrics.disk_now, false, diskThresholds.value),
-);
-
-function rowTone(key: 'cpu' | 'mem', now: number | null) {
-    const custom = key === 'cpu' ? cpuThresholds.value : memThresholds.value;
-
-    return hostMetricTone(now, false, custom);
-}
-
-function rowValueClass(now: number | null, key: 'cpu' | 'mem') {
-    const tone = rowTone(key, now);
-
-    return {
-        'text-danger': tone === 'danger',
-        'text-warning': tone === 'warning',
-    };
-}
+const seenAgo = computed(() => wallboardAgo(props.lastSeenAt, now.value));
 </script>
 
 <template>
@@ -189,9 +133,8 @@ function rowValueClass(now: number | null, key: 'cpu' | 'mem') {
             :class="{
                 'gap-3 p-4': !compact,
                 'gap-2 p-3': compact,
-                'border-danger/40': enrolled !== false && !online,
-                'border-warning/50':
-                    online && (resourceAlertActive || rebootRequired),
+                'border-danger/40': status.down || status.dot === 'down',
+                'border-warning/50': status.warn && status.dot !== 'down',
                 'opacity-70': enrolled === false,
             }"
             :style="
@@ -207,8 +150,8 @@ function rowValueClass(now: number | null, key: 'cpu' | 'mem') {
                         :class="compact ? 'text-sm' : 'text-base'"
                     >
                         <StatusDot
-                            :status="status"
-                            :pulse="enrolled !== false && !online"
+                            :status="status.dot"
+                            :pulse="status.dot === 'down'"
                         />
                         <Link
                             v-if="detailHref"
@@ -232,22 +175,22 @@ function rowValueClass(now: number | null, key: 'cpu' | 'mem') {
                         class="chip"
                         :class="{
                             'chip-success':
+                                enrolled !== false && online && !status.warn,
+                            'chip-danger':
                                 enrolled !== false &&
-                                online &&
-                                !resourceAlertActive,
-                            'chip-danger': enrolled !== false && !online,
+                                (!online || status.dot === 'down'),
                             'chip-warning':
-                                online &&
-                                (resourceAlertActive || rebootRequired),
+                                online && status.warn && status.dot !== 'down',
                         }"
                     >
-                        {{
-                            resourceAlertActive && online
-                                ? t('High load')
-                                : rebootRequired && online
-                                  ? t('Reboot pending')
-                                  : statusLabel
-                        }}
+                        {{ status.label }}
+                    </span>
+                    <span
+                        v-if="seenAgo && online"
+                        class="numeric text-xs text-muted-foreground"
+                        :title="t('Last seen')"
+                    >
+                        {{ seenAgo }}
                     </span>
                     <button
                         v-if="
@@ -295,13 +238,6 @@ function rowValueClass(now: number | null, key: 'cpu' | 'mem') {
             />
 
             <p
-                v-if="resourceAlertActive && resourceAlertMessage"
-                class="text-xs text-pretty text-warning"
-                role="status"
-            >
-                {{ resourceAlertMessage }}
-            </p>
-            <p
                 v-if="rebootRequired && rebootRequiredMessage"
                 class="text-xs text-pretty text-warning"
                 role="status"
@@ -325,52 +261,16 @@ function rowValueClass(now: number | null, key: 'cpu' | 'mem') {
                 </Link>
             </div>
 
-            <ul v-else class="grid gap-2" role="list">
-                <li
-                    v-for="row in sparkRows"
-                    :key="row.key"
-                    class="grid grid-cols-[3.5rem_1fr_2.5rem] items-center gap-2"
-                >
-                    <span class="text-xs font-medium text-muted-foreground">{{
-                        row.label
-                    }}</span>
-                    <Sparkline
-                        subtle
-                        :values="row.series"
-                        :tone="rowTone(row.key as 'cpu' | 'mem', row.now)"
-                        :label="`${row.label} ${row.display}`"
-                    />
-                    <span
-                        class="text-right numeric text-sm font-semibold tabular-nums"
-                        :class="
-                            rowValueClass(row.now, row.key as 'cpu' | 'mem')
-                        "
-                    >
-                        {{ row.display }}
-                    </span>
-                </li>
-                <li
-                    class="grid grid-cols-[3.5rem_1fr_2.5rem] items-center gap-2 border-t border-border/70 pt-2"
-                >
-                    <span class="text-xs font-medium text-muted-foreground">{{
-                        t('Disk')
-                    }}</span>
-                    <span
-                        class="truncate text-right text-sm font-normal text-muted-foreground tabular-nums"
-                    >
-                        {{ diskParts.bytes ?? '' }}
-                    </span>
-                    <span
-                        class="text-right numeric text-sm font-semibold tabular-nums"
-                        :class="{
-                            'text-danger': diskTone === 'danger',
-                            'text-warning': diskTone === 'warning',
-                        }"
-                    >
-                        {{ diskParts.percent }}
-                    </span>
-                </li>
-            </ul>
+            <HostVitals
+                v-else
+                class="host-vitals"
+                :metrics="metrics"
+                :metric-alerts="metricAlerts"
+                :workloads-down="online ? workloadsDown : []"
+                :resource-alert-message="
+                    resourceAlertActive && online ? resourceAlertMessage : null
+                "
+            />
 
             <footer
                 v-if="$slots.actions"
@@ -394,5 +294,10 @@ function rowValueClass(now: number | null, key: 'cpu' | 'mem') {
 <style scoped>
 .host-card {
     container: host-card / inline-size;
+}
+
+.host-vitals {
+    --fs: 0.85rem;
+    --hv-row: 1.9em;
 }
 </style>

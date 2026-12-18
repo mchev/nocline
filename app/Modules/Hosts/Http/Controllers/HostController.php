@@ -9,6 +9,7 @@ use App\Modules\Groups\Models\Group;
 use App\Modules\Hosts\Http\Requests\HostRequest;
 use App\Modules\Hosts\Models\Host;
 use App\Modules\Hosts\Services\HostArchiver;
+use App\Modules\Hosts\Services\HostWorkloadStatus;
 use App\Modules\Hosts\Support\AgentInstallCommand;
 use App\Modules\Hosts\Support\HostHealthPresenter;
 use App\Modules\Hosts\Support\HostMetaPresenter;
@@ -26,16 +27,17 @@ use Inertia\Response;
 
 class HostController extends Controller
 {
-    public function index(ReleaseChecker $checker, HostMetricsReader $metrics): Response
+    public function index(ReleaseChecker $checker, HostMetricsReader $metrics, HostWorkloadStatus $workloads): Response
     {
         $this->authorize('viewAny', Host::class);
 
         $live = OpsSnapshotUpdated::class;
 
         return Inertia::render('hosts/Index', [
-            'hosts' => Inertia::live(function () use ($checker, $metrics) {
+            'hosts' => Inertia::live(function () use ($checker, $metrics, $workloads) {
                 $hosts = Host::query()->with(['resourcesCheck.state'])->orderBy('name')->limit(2000)->get();
                 $series = $metrics->forHosts($hosts);
+                $workloadsDown = $workloads->downByHost($hosts);
 
                 return $hosts->map(fn (Host $host) => [
                     'id' => $host->id,
@@ -60,6 +62,7 @@ class HostController extends Controller
                     ],
                     ...HostMetaPresenter::forHost($host),
                     ...HostMetricAlerts::presentation($host),
+                    'workloads_down' => $workloadsDown[$host->id] ?? [],
                 ])->values();
             }, $live),
             'groups' => Group::options(),
@@ -91,11 +94,12 @@ class HostController extends Controller
                 ->whereNull('host_id')
                 ->orderBy('name')
                 ->limit(500)
-                ->get(['id', 'name', 'type'])
+                ->get(['id', 'name', 'type', 'target'])
                 ->map(fn (Check $c) => [
                     'id' => $c->id,
                     'name' => $c->name,
                     'type' => $c->type->value,
+                    'target' => $c->target,
                 ])->values(),
             'groups' => Group::options(),
             'health' => Inertia::live(fn () => HostHealthPresenter::forHost($fresh(), $metrics), $live),
@@ -229,17 +233,27 @@ class HostController extends Controller
         $this->authorize('update', $host);
 
         $data = $request->validate([
-            'check_id' => ['required', 'integer', 'exists:checks,id'],
+            'check_id' => ['required_without:check_ids', 'integer', 'exists:checks,id'],
+            'check_ids' => ['required_without:check_id', 'array', 'min:1', 'max:200'],
+            'check_ids.*' => ['integer', 'exists:checks,id'],
         ]);
 
-        $check = Check::query()->whereKey($data['check_id'])->firstOrFail();
-        abort_if(in_array($check->type, Host::INTERNAL_CHECK_TYPES, true), 422);
-        abort_if($check->host_id !== null && $check->host_id !== $host->id, 422);
+        $ids = array_values(array_unique($data['check_ids'] ?? [$data['check_id']]));
+        $checks = Check::query()->whereKey($ids)->get();
 
-        $this->authorize('update', $check);
-        $check->update(['host_id' => $host->id]);
+        foreach ($checks as $check) {
+            abort_if(in_array($check->type, Host::INTERNAL_CHECK_TYPES, true), 422);
+            abort_if($check->host_id !== null && $check->host_id !== $host->id, 422);
+            $this->authorize('update', $check);
+        }
 
-        Inertia::flash('toast', ['type' => 'success', 'message' => __('Monitor linked to this server.')]);
+        foreach ($checks as $check) {
+            $check->update(['host_id' => $host->id]);
+        }
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => $checks->count() === 1
+            ? __('Monitor linked to this server.')
+            : __(':count monitors linked to this server.', ['count' => $checks->count()])]);
 
         return back();
     }

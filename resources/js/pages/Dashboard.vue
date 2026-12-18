@@ -81,6 +81,14 @@ type Overview = {
         stack_warnings?: Record<string, string>;
         reboot_required?: boolean;
         reboot_required_message?: string | null;
+        metric_alerts?: {
+            cpu_pct: number;
+            mem_pct: number;
+            disk_pct: number;
+            load_1m?: number | null;
+        };
+        resource_alert?: { active: boolean; message: string | null };
+        workloads_down?: string[];
     }[];
     heartbeats: {
         id: number;
@@ -1155,6 +1163,14 @@ const starts = [
                         :provider-label="server.provider_label"
                         :stack="server.stack"
                         :stack-warnings="server.stack_warnings"
+                        :metric-alerts="server.metric_alerts ?? null"
+                        :resource-alert-active="
+                            server.resource_alert?.active ?? false
+                        "
+                        :resource-alert-message="
+                            server.resource_alert?.message ?? null
+                        "
+                        :workloads-down="server.workloads_down ?? []"
                         :reboot-required="server.reboot_required ?? false"
                         :reboot-required-message="
                             server.reboot_required_message ?? null

@@ -6,6 +6,10 @@ Format : [Keep a Changelog](https://keepachangelog.com), versions [SemVer](https
 
 ### Added
 
+- Page serveur repensée : onglets (vue d'ensemble, services et disques, moniteurs, réglages), menu d'actions, métriques « en direct », graphiques par métrique (CPU, RAM, charge, disque) avec survol synchronisé, seuils d'alerte et périodes 1 h à 30 j rafraîchies automatiquement.
+- Moniteurs liés à un serveur : recherche, filtres par type, sélection multiple et liaison en une fois ; liste filtrable avec les pannes en premier.
+- Serveurs : le dashboard et la liste des serveurs reprennent l'affichage du wallboard (CPU/RAM/charge avec seuils et pics, jauge disque, services en panne, statut unifié) via un composant partagé.
+- Wallboards : bouton « Rafraîchir les écrans » (recharge les écrans ouverts) et « Afficher l'URL » (jeton conservé chiffré).
 - Recherche globale (⌘K / Ctrl K) : moniteurs, serveurs, incidents, groupes, canaux et pages, avec actions rapides (acquitter, clore, pause, snooze, archiver) selon le rôle.
 
 ## [1.0.0] - 2026-12-17

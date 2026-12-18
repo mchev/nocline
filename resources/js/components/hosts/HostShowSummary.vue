@@ -1,9 +1,16 @@
 <script setup lang="ts">
 import { Link } from '@inertiajs/vue3';
-import { ArrowLeft, KeyRound, Trash2, Unplug } from '@lucide/vue';
+import { ArrowLeft, ChevronDown, KeyRound, Trash2, Unplug } from '@lucide/vue';
 import { computed } from 'vue';
 import type { HostMetrics } from '@/components/HostCard.vue';
 import { Button } from '@/components/ui/button';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import StatusDot from '@/components/ui-kit/StatusDot.vue';
 import {
     hostMetricTone,
@@ -236,42 +243,50 @@ const loadStats = computed(() => [
                             {{ t('Install agent') }}
                         </Button>
                     </Link>
-                    <template v-else>
-                        <Button
-                            type="button"
-                            variant="outline"
-                            size="icon"
-                            class="size-8"
-                            :title="t('New enrollment token')"
-                            :aria-label="t('New enrollment token')"
-                            @click="emit('newToken')"
-                        >
-                            <KeyRound class="size-4" />
-                        </Button>
-                        <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            class="size-8"
-                            :title="t('Revoke agent')"
-                            :aria-label="t('Revoke agent')"
-                            @click="emit('revoke')"
-                        >
-                            <Unplug class="size-4" />
-                        </Button>
-                    </template>
-                    <Button
-                        v-if="isAdmin"
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        class="size-8 text-danger hover:text-danger"
-                        :title="t('Archive or delete')"
-                        :aria-label="t('Archive or delete')"
-                        @click="emit('delete')"
-                    >
-                        <Trash2 class="size-4" />
-                    </Button>
+                    <DropdownMenu>
+                        <DropdownMenuTrigger as-child>
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                :aria-label="t('Actions')"
+                            >
+                                {{ t('Actions') }}
+                                <ChevronDown
+                                    class="size-4"
+                                    aria-hidden="true"
+                                />
+                            </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" class="w-60">
+                            <template v-if="enrolled">
+                                <DropdownMenuItem @select="emit('newToken')">
+                                    <KeyRound class="size-4" />
+                                    {{ t('New enrollment token') }}
+                                </DropdownMenuItem>
+                                <DropdownMenuItem @select="emit('revoke')">
+                                    <Unplug class="size-4" />
+                                    {{ t('Revoke agent') }}
+                                </DropdownMenuItem>
+                            </template>
+                            <DropdownMenuItem v-else as-child>
+                                <Link :href="installHref">
+                                    <KeyRound class="size-4" />
+                                    {{ t('Install agent') }}
+                                </Link>
+                            </DropdownMenuItem>
+                            <template v-if="isAdmin">
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem
+                                    class="text-danger focus:text-danger"
+                                    @select="emit('delete')"
+                                >
+                                    <Trash2 class="size-4" />
+                                    {{ t('Archive or delete') }}
+                                </DropdownMenuItem>
+                            </template>
+                        </DropdownMenuContent>
+                    </DropdownMenu>
                 </div>
             </div>
 

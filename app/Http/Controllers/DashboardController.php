@@ -14,7 +14,9 @@ use App\Modules\Checks\Support\HistoryWindow;
 use App\Modules\Checks\Support\SiteHealthCompanion;
 use App\Modules\Checks\Support\WebsiteMonitorRows;
 use App\Modules\Hosts\Models\Host;
+use App\Modules\Hosts\Services\HostWorkloadStatus;
 use App\Modules\Hosts\Support\HostMetaPresenter;
+use App\Modules\Hosts\Support\HostMetricAlerts;
 use App\Modules\Incidents\Models\Incident;
 use App\Modules\Maintenance\Services\MaintenanceChecker;
 use App\Modules\Metrics\Services\HostMetricsReader;
@@ -128,7 +130,7 @@ class DashboardController extends Controller
      */
     private function enrolledHosts(): Collection
     {
-        return $this->enrolledHostsCache ??= Host::query()->active()->whereNotNull('enrolled_at')->orderBy('name')->get();
+        return $this->enrolledHostsCache ??= Host::query()->with(['resourcesCheck.state'])->active()->whereNotNull('enrolled_at')->orderBy('name')->get();
     }
 
     /**
@@ -185,7 +187,9 @@ class DashboardController extends Controller
             self::OVERVIEW_WEBSITE_LIMIT,
         );
 
-        $serverRows = $hosts->map(function (Host $h) use ($series, $releaseChecker) {
+        $workloadsDown = app(HostWorkloadStatus::class)->downByHost($hosts);
+
+        $serverRows = $hosts->map(function (Host $h) use ($series, $releaseChecker, $workloadsDown) {
             $m = $series[$h->id] ?? [
                 'cpu' => [], 'mem' => [], 'disk' => [],
                 'cpu_now' => null, 'mem_now' => null, 'disk_now' => null,
@@ -200,6 +204,8 @@ class DashboardController extends Controller
                 'agent_outdated' => $releaseChecker->agentIsOutdated($h->agent_version),
                 'metrics' => $m,
                 ...HostMetaPresenter::forHost($h),
+                ...HostMetricAlerts::presentation($h),
+                'workloads_down' => $workloadsDown[$h->id] ?? [],
             ];
         })
             ->sortBy(fn (array $row) => $row['name'])
